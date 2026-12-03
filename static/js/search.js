@@ -39,9 +39,9 @@
         if (timer) { clearTimeout(timer); timer = null; }
         if (!form) return;
         // Disabled briefly so a slow page cannot be submitted twice from a
-        // fast typist. `requestSubmit` rather than `submit` where available, so
-        // the button's own name/value would still be posted if one were needed.
-        input.disabled = true;
+        // fast typist. Keep the input's value in the submission: disabling it
+        // would drop `q` from the query string, so only the button is gated.
+        if (go) go.disabled = true;
         if (typeof form.requestSubmit === 'function') {
           form.requestSubmit();
         } else {
