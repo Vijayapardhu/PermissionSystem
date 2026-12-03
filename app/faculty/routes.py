@@ -918,7 +918,7 @@ def _certificate_context(user):
     return {
         'classes': classes,
         'proctor_groups': proctor_groups,
-        'all_classes': ClassModel.list_all(KIND_CLASS) if broad else [],
+        'all_classes': ClassModel.find_for_faculty(user.id, kind=KIND_CLASS) if (broad and user.is_hod) else (ClassModel.list_all(KIND_CLASS) if broad else []),
         'sections': ClassModel.section_summary() if broad else [],
         'coordinated_events': coordinated,
         'can_broadcast': broad,
