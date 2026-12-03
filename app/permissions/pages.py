@@ -78,6 +78,11 @@ PAGE_PERMISSIONS = {
     'student.requests': (STUDENT,),
     'student.withdraw': (STUDENT,),
     'student.classes_for_student': (STUDENT,),
+    # Semester certificates: reading the list, uploading one's own copy, and
+    # downloading it back. The view scopes every one to the signed-in student.
+    'student.certificates': (STUDENT,),
+    'student.upload_certificate': (STUDENT,),
+    'student.download_certificate': (STUDENT,),
 
     # ---- Faculty ----
     'faculty.dashboard': STAFF,
@@ -118,6 +123,17 @@ PAGE_PERMISSIONS = {
     'faculty.upload_proctor_roster': STAFF,
     'faculty.delete_proctor_member': STAFF,
     'faculty.delete_proctor_group': STAFF,
+
+    # Semester certificates on a proctor list. Creating, editing, deleting and
+    # exporting are separate grants; every view also checks that the list is the
+    # signed-in lecturer's own (or that they are the HOD).
+    'faculty.certificates': STAFF,
+    'faculty.create_certificates': STAFF,
+    'faculty.certificate_detail': STAFF,
+    'faculty.update_certificate': STAFF,
+    'faculty.delete_certificate': STAFF,
+    'faculty.export_certificates': STAFF,
+    'faculty.download_certificate': STAFF,
 
     # Faculty leave and class adjustment. Staff only -- a student has no leave to
     # apply for and no class to adjust.

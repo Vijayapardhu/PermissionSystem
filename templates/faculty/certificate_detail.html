@@ -1,0 +1,227 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import roll, stat, csrf_field, empty_state with context %}
+{% block title %}{{ requirement.title }} &middot; {{ APP_NAME }}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb" class="no-print mb-3">
+  <ol class="breadcrumb small mb-0">
+    <li class="breadcrumb-item"><a href="{{ url_for('faculty.certificates') }}">Certificates</a></li>
+    <li class="breadcrumb-item active">{{ requirement.title }}</li>
+  </ol>
+</nav>
+
+<div class="page-head">
+  <div>
+    <h1 class="page-head__title">{{ requirement.title }}</h1>
+    <p class="page-head__sub">
+      {{ requirement.group_label }}
+      &middot; {{ requirement.semester_label }}
+      {% if requirement.academic_year %} &middot; {{ requirement.academic_year }}{% endif %}
+    </p>
+  </div>
+  <div class="page-head__actions">
+    <a href="{{ url_for('faculty.export_certificates', requirement_id=requirement.id) }}"
+       class="btn btn-success btn-pill">
+      <i class="bi bi-file-earmark-excel"></i> Download Excel
+    </a>
+    <a href="{{ url_for('faculty.certificates') }}"
+       class="btn btn-outline-secondary btn-pill">
+      <i class="bi bi-arrow-left"></i> All Certificates
+    </a>
+  </div>
+</div>
+
+<div class="stat-grid">
+  {{ stat('On List', requirement.group_members, 'people', 'primary') }}
+  {{ stat('Submitted', requirement.submitted_count, 'check-circle', 'success') }}
+  {{ stat('Missing', requirement.missing_count, 'exclamation-circle', 'danger') }}
+  {{ stat('Due', requirement.due_label, 'calendar-event',
+          'warning' if requirement.is_closed else 'info') }}
+</div>
+
+{% if requirement.instructions %}
+<div class="alert alert-light border">
+  <i class="bi bi-info-circle"></i> {{ requirement.instructions }}
+</div>
+{% endif %}
+
+{% if requirement.is_closed %}
+<div class="alert alert-warning">
+  <i class="bi bi-lock"></i>
+  The deadline has passed. Students cannot upload or replace their file until
+  you move the due date forward.
+</div>
+{% endif %}
+
+<div class="card-au mb-3">
+  <div class="card-au__head">
+    <h2 class="card-au__title"><i class="bi bi-list-check"></i> Submission Status</h2>
+    <span class="form-text">
+      {{ requirement.submitted_count }} of {{ requirement.group_members }} submitted
+    </span>
+  </div>
+
+  {% if rows %}
+  <div class="au-table-wrap">
+    <table class="table-au">
+      <thead>
+        <tr>
+          <th class="table-au__idx">#</th>
+          <th>PIN</th>
+          <th>Student</th>
+          <th>Status</th>
+          <th>Uploaded</th>
+          <th>File</th>
+          <th class="table-au__actions"></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          <td class="table-au__idx">{{ loop.index }}</td>
+          <td>{{ roll(row.roll_number) }}</td>
+          <td class="text-nowrap">{{ row.student_name }}</td>
+          <td>
+            {% if row.submitted %}
+              <span class="badge-au badge-au--approved">
+                <i class="bi bi-check-circle"></i> Submitted
+              </span>
+            {% else %}
+              <span class="badge-au badge-au--rejected">
+                <i class="bi bi-x-circle"></i> Missing
+              </span>
+            {% endif %}
+          </td>
+          <td class="small text-muted text-nowrap">{{ row.uploaded_label }}</td>
+          <td class="small">
+            {% if row.submission %}
+              {{ row.filename }}
+              <div class="form-text">{{ row.submission.size_label }}</div>
+            {% else %}
+              <span class="text-muted">—</span>
+            {% endif %}
+          </td>
+          <td class="table-au__actions">
+            {% if row.submission %}
+            <a href="{{ url_for('faculty.download_certificate', submission_id=row.submission.id) }}"
+               class="btn btn-sm btn-outline-primary btn-pill"
+               target="_blank" rel="noopener">
+              <i class="bi bi-eye"></i> View
+            </a>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="table-foot">
+    <span>
+      Missing students are the ones to follow up with. The Excel export carries
+      the same rows, with submitted in green and missing in red.
+    </span>
+  </div>
+  {% else %}
+    {{ empty_state('people', 'This proctor list is empty',
+                   'Add students to the list before asking them to upload a certificate.') }}
+  {% endif %}
+</div>
+
+<div class="row g-3">
+  <div class="col-12 col-lg-7">
+    <div class="card-au">
+      <div class="card-au__head">
+        <h2 class="card-au__title"><i class="bi bi-pencil-square"></i> Edit Certificate</h2>
+      </div>
+      <div class="card-au__body">
+        <form method="post"
+              action="{{ url_for('faculty.update_certificate', requirement_id=requirement.id) }}">
+          {{ csrf_field() }}
+          <div class="mb-3">
+            <label for="title" class="form-label">Certificate name</label>
+            <input class="form-control" id="title" name="title" required
+                   minlength="3" maxlength="120" value="{{ requirement.title }}">
+          </div>
+          <div class="row g-2 mb-3">
+            <div class="col-6">
+              <label for="semester" class="form-label">Semester</label>
+              <select class="form-select" id="semester" name="semester" required>
+                {% for semester in semesters %}
+                <option value="{{ semester }}"
+                        {{ 'selected' if semester == requirement.semester }}>
+                  {{ semester }}
+                </option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-6">
+              <label for="due_date" class="form-label">Due date</label>
+              <input type="date" class="form-control" id="due_date" name="due_date"
+                     value="{{ requirement.due_date.strftime('%Y-%m-%d') if requirement.due_date else '' }}">
+            </div>
+          </div>
+          <div class="mb-3">
+            <label for="instructions" class="form-label">Instructions</label>
+            <textarea class="form-control" id="instructions" name="instructions"
+                      rows="3" maxlength="2000">{{ requirement.instructions or '' }}</textarea>
+          </div>
+          <button type="submit" class="btn btn-primary btn-pill">
+            <i class="bi bi-check-lg"></i> Save changes
+          </button>
+          <div class="form-text mt-2">
+            Clearing the due date keeps the certificate open indefinitely.
+            Moving it forward reopens a closed round.
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-12 col-lg-5">
+    <div class="card-au">
+      <div class="card-au__head">
+        <h2 class="card-au__title"><i class="bi bi-award"></i> Round Details</h2>
+      </div>
+      <div class="card-au__body">
+        <dl class="definition mb-0">
+          <dt>Proctor list</dt>
+          <dd>{{ requirement.group_label }}</dd>
+          <dt>Semester</dt>
+          <dd>{{ requirement.semester }}</dd>
+          <dt>Academic year</dt>
+          <dd>{{ requirement.academic_year or '—' }}</dd>
+          <dt>Due</dt>
+          <dd>{{ requirement.due_label }}</dd>
+          <dt>Created</dt>
+          <dd>{{ requirement.created_at.strftime('%d %b %Y') if requirement.created_at else '—' }}</dd>
+        </dl>
+
+        <hr class="my-3">
+
+        <h3 class="card-au__title fs-6"><i class="bi bi-trash"></i> Delete certificate</h3>
+        {% if requirement.submitted_count %}
+          <p class="small text-muted mb-0">
+            This round already has {{ requirement.submitted_count }}
+            submission{{ '' if requirement.submitted_count == 1 else 's' }},
+            so it is kept as the record. Delete is only available before the
+            first upload.
+          </p>
+        {% else %}
+          <p class="small text-muted">
+            Removes the certificate from every student's page. Nothing has been
+            uploaded yet, so no files are lost.
+          </p>
+          <form method="post"
+                action="{{ url_for('faculty.delete_certificate', requirement_id=requirement.id) }}"
+                onsubmit="return confirm('Delete this certificate?');">
+            {{ csrf_field() }}
+            <button type="submit" class="btn btn-outline-danger btn-pill">
+              <i class="bi bi-trash"></i> Delete this certificate
+            </button>
+          </form>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

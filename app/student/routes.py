@@ -1,13 +1,17 @@
+import io
+import mimetypes
 from datetime import date, datetime, time
 
 from flask import (
-    Blueprint, abort, flash, jsonify, redirect, render_template, request, url_for,
+    Blueprint, abort, flash, jsonify, redirect, render_template, request,
+    send_file, url_for,
 )
 
 from app.models import RequestStatus
 from app.models.classes import (
     ClassModel, MemberModel, ProctorModel, KIND_CLASS, KIND_PROCTOR,
 )
+from app.models.certificate import CertificateModel
 from app.models.permission import (
     ApprovalModel, PermissionModel, ProofModel, attach_members,
 )
@@ -18,6 +22,9 @@ from app.permissions.service import (
     DuplicateRequestError, ValidationError, cancel_request,
     find_proctor_for_student, resolve_members,
     student_can_view, submit_request,
+)
+from app.utils.files import (
+    UploadError, delete_proof, fetch_proof, validate_and_store,
 )
 from app.utils.qr import letter_qr
 from app.utils.security import current_user, login_required
@@ -350,3 +357,90 @@ def withdraw(request_id: int):
     except ValidationError as exc:
         flash(str(exc), 'danger')
     return redirect(url_for('student.requests'))
+
+
+# ---------- Semester certificates -----------------------------------------
+#
+# The certificates the proctor has asked this student's list to submit. One
+# card per certificate: status, deadline, and an upload/replace control that
+# disappears once the deadline has passed.
+
+@student_bp.route('/certificates')
+@permission_required('student.certificates')
+def certificates():
+    user = current_user()
+    requirements = CertificateModel.find_for_student(user.id)
+
+    return render_template(
+        'student/certificates.html',
+        user=user,
+        requirements=requirements,
+        today=date.today(),
+    )
+
+
+@student_bp.route('/certificates/<int:requirement_id>/upload',
+                  methods=['POST'])
+@permission_required('student.upload_certificate')
+def upload_certificate(requirement_id: int):
+    user = current_user()
+    requirement = CertificateModel.find_for_student_by_id(
+        requirement_id, user.id)
+    if requirement is None:
+        abort(404)
+
+    back = url_for('student.certificates')
+    if requirement.is_closed:
+        flash(
+            f'The deadline for "{requirement.title}" was '
+            f'{requirement.due_label}. Ask your proctor to extend it.',
+            'danger',
+        )
+        return redirect(back)
+
+    metadata = None
+    try:
+        metadata = validate_and_store(request.files.get('certificate'))
+        submission, old_path = CertificateModel.save_submission(
+            requirement.id, user.id, metadata)
+    except UploadError as exc:
+        flash(str(exc), 'danger')
+        return redirect(back)
+    except ValueError as exc:
+        if metadata:
+            # The row was never written, so the object just stored is orphaned.
+            delete_proof(metadata.get('file_path'))
+        flash(str(exc), 'danger')
+        return redirect(back)
+
+    if old_path:
+        # Best effort: the new file is already recorded, and a failure to remove
+        # the old object must not turn a successful replace into an error.
+        delete_proof(old_path)
+
+    action = 'replaced' if old_path else 'uploaded'
+    flash(f'"{requirement.title}" {action}: {submission.original_filename}',
+          'success')
+    return redirect(back)
+
+
+@student_bp.route('/certificates/submissions/<int:submission_id>/download')
+@permission_required('student.download_certificate')
+def download_certificate(submission_id: int):
+    user = current_user()
+    submission = CertificateModel.find_submission_by_id(submission_id)
+    if submission is None or submission.student_id != user.id:
+        abort(404)
+
+    try:
+        payload = fetch_proof(submission.file_path)
+    except UploadError:
+        abort(404)
+
+    mimetype, _ = mimetypes.guess_type(submission.original_filename)
+    return send_file(
+        io.BytesIO(payload),
+        mimetype=mimetype or f'application/{submission.file_type}',
+        as_attachment=False,
+        download_name=submission.original_filename,
+    )

@@ -26,6 +26,7 @@ from app.models.classes import (
     ClassModel, MemberModel, ProctorModel,
     KIND_CLASS, KIND_PROCTOR,
 )
+from app.models.certificate import CertificateModel, SEMESTERS
 from app.models.classwork import (
     ClassworkModel, ObjectionModel, attach_classwork_context,
 )
@@ -77,6 +78,7 @@ from app.permissions.service import (
     ValidationError, act_on_request, parse_date, student_can_view,
 )
 from app.utils.changes import diff_fields, summarise
+from app.utils.certificate_export import build_certificate_workbook
 from app.utils.files import UploadError, fetch_proof
 from app.utils.qr import letter_qr
 from app.utils.roster import RosterError, parse_roster
@@ -866,6 +868,248 @@ def delete_proctor_group(group_id: int):
     if ClassModel.delete(group_id):
         flash(f'Proctor list "{group.name}" deleted.', 'success')
     return redirect(url_for('faculty.proctor_students'))
+
+
+# ---------- Semester certificates -----------------------------------------
+#
+# A proctor asks their list to upload an online-course certificate, then reads
+# the list back as submitted / missing. Separate from permission requests: a
+# certificate is not a grant, and mixing it into the request queue would make
+# both lists harder to read.
+
+def _owned_certificate(user, requirement_id: int):
+    """Fetch a certificate requirement, enforcing ownership of its list."""
+    requirement = CertificateModel.find_by_id(requirement_id)
+    if requirement is None:
+        abort(404)
+    group = ClassModel.find_by_id(requirement.group_id)
+    if group is None or not group.is_proctor_group:
+        abort(404)
+    if not user.is_hod and group.faculty_id != user.id:
+        abort(403)
+    return requirement
+
+
+def _certificate_due_date(raw):
+    """Parse the optional due date; returns (date, error)."""
+    value = (raw or '').strip()
+    if not value:
+        return None, None
+    parsed = _parse_date(value, None)
+    if parsed is None:
+        return None, 'Enter a valid due date.'
+    return parsed, None
+
+
+@faculty_bp.route('/certificates')
+@permission_required('faculty.certificates')
+def certificates():
+    user = current_user()
+    groups = ClassModel.find_for_faculty(user.id, kind=KIND_PROCTOR)
+    requirements = CertificateModel.find_for_faculty(user.id)
+
+    return render_template(
+        'faculty/certificates.html',
+        user=user,
+        groups=groups,
+        requirements=requirements,
+        semesters=SEMESTERS,
+        total_students=sum(r.group_members for r in requirements),
+        total_submitted=sum(r.submitted_count for r in requirements),
+        total_missing=sum(r.missing_count for r in requirements),
+    )
+
+
+@faculty_bp.route('/certificates/new', methods=['POST'])
+@permission_required('faculty.create_certificates')
+def create_certificates():
+    user = current_user()
+    groups = ClassModel.find_for_faculty(user.id, kind=KIND_PROCTOR)
+    by_id = {str(group.id): group for group in groups}
+
+    selected = []
+    for raw in dict.fromkeys(request.form.getlist('group_ids')):
+        group = by_id.get(raw)
+        if group is not None:
+            selected.append(group)
+
+    title = (request.form.get('title') or '').strip()
+    semester = (request.form.get('semester') or '').strip()
+    instructions = (request.form.get('instructions') or '').strip()
+    due_date, date_error = _certificate_due_date(
+        request.form.get('due_date'))
+
+    if not selected:
+        flash('Select at least one proctor list.', 'danger')
+        return redirect(url_for('faculty.certificates'))
+    if len(title) < 3:
+        flash('Give the certificate a name of at least 3 characters.', 'danger')
+        return redirect(url_for('faculty.certificates'))
+    if len(title) > 120:
+        flash('The certificate name is too long (120 characters maximum).',
+              'danger')
+        return redirect(url_for('faculty.certificates'))
+    if semester not in SEMESTERS:
+        flash('Select the semester this certificate belongs to.', 'danger')
+        return redirect(url_for('faculty.certificates'))
+    if len(instructions) > 2000:
+        flash('The instructions are too long (2000 characters maximum).',
+              'danger')
+        return redirect(url_for('faculty.certificates'))
+    if date_error:
+        flash(date_error, 'danger')
+        return redirect(url_for('faculty.certificates'))
+
+    created, skipped = [], []
+    for group in selected:
+        if CertificateModel.find_existing(group.id, title, semester):
+            skipped.append(group.name)
+            continue
+        created.extend(CertificateModel.create_for_groups(
+            [group], user.id, title, semester, instructions, due_date))
+
+    if created and skipped:
+        flash(
+            f'Created "{title}" for {len(created)} '
+            f'{"list" if len(created) == 1 else "lists"}; '
+            f'{len(skipped)} already had that certificate for this semester.',
+            'warning',
+        )
+    elif created:
+        flash(
+            f'Created "{title}" for {len(created)} '
+            f'{"list" if len(created) == 1 else "lists"}.',
+            'success',
+        )
+    else:
+        flash(
+            'That certificate already exists for the selected '
+            f'{"list" if len(skipped) == 1 else "lists"} this semester.',
+            'info',
+        )
+
+    if len(created) == 1:
+        return redirect(url_for('faculty.certificate_detail',
+                                requirement_id=created[0].id))
+    return redirect(url_for('faculty.certificates'))
+
+
+@faculty_bp.route('/certificates/<int:requirement_id>')
+@permission_required('faculty.certificate_detail')
+def certificate_detail(requirement_id: int):
+    user = current_user()
+    requirement = _owned_certificate(user, requirement_id)
+    rows = CertificateModel.roster(requirement)
+
+    requirement.group_members = len(rows)
+    requirement.submitted_count = sum(1 for row in rows if row.submitted)
+
+    return render_template(
+        'faculty/certificate_detail.html',
+        user=user,
+        requirement=requirement,
+        rows=rows,
+        semesters=SEMESTERS,
+        today=date.today(),
+    )
+
+
+@faculty_bp.route('/certificates/<int:requirement_id>/edit', methods=['POST'])
+@permission_required('faculty.update_certificate')
+def update_certificate(requirement_id: int):
+    user = current_user()
+    requirement = _owned_certificate(user, requirement_id)
+    back = url_for('faculty.certificate_detail',
+                   requirement_id=requirement.id)
+
+    title = (request.form.get('title') or '').strip()
+    semester = (request.form.get('semester') or '').strip()
+    instructions = (request.form.get('instructions') or '').strip()
+    due_date, date_error = _certificate_due_date(
+        request.form.get('due_date'))
+
+    if len(title) < 3:
+        flash('Give the certificate a name of at least 3 characters.', 'danger')
+        return redirect(back)
+    if semester not in SEMESTERS:
+        flash('Select the semester this certificate belongs to.', 'danger')
+        return redirect(back)
+    if len(instructions) > 2000:
+        flash('The instructions are too long (2000 characters maximum).',
+              'danger')
+        return redirect(back)
+    if date_error:
+        flash(date_error, 'danger')
+        return redirect(back)
+
+    CertificateModel.update(requirement.id, title, semester, instructions,
+                            due_date)
+    flash('Certificate updated.', 'success')
+    return redirect(back)
+
+
+@faculty_bp.route('/certificates/<int:requirement_id>/delete',
+                  methods=['POST'])
+@permission_required('faculty.delete_certificate')
+def delete_certificate(requirement_id: int):
+    user = current_user()
+    requirement = _owned_certificate(user, requirement_id)
+
+    if CertificateModel.submission_count(requirement.id):
+        flash('This certificate already has submissions, so it cannot be '
+              'deleted. Keep it as the record for this semester.', 'danger')
+        return redirect(url_for('faculty.certificate_detail',
+                                requirement_id=requirement.id))
+
+    CertificateModel.delete(requirement.id)
+    flash(f'Certificate "{requirement.title}" deleted.', 'success')
+    return redirect(url_for('faculty.certificates'))
+
+
+@faculty_bp.route('/certificates/<int:requirement_id>/export')
+@permission_required('faculty.export_certificates')
+def export_certificates(requirement_id: int):
+    user = current_user()
+    requirement = _owned_certificate(user, requirement_id)
+    rows = CertificateModel.roster(requirement)
+
+    workbook = build_certificate_workbook([requirement], {requirement.id: rows})
+    safe_title = re.sub(r'[^a-z0-9]+', '-',
+                        (requirement.title or '').lower()).strip('-')
+    safe_title = safe_title or 'certificate'
+    filename = (f'{safe_title}-{requirement.semester or "semester"}-'
+                f'{date.today():%Y%m%d}.xlsx')
+
+    return send_file(
+        workbook,
+        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        as_attachment=True,
+        download_name=filename,
+    )
+
+
+@faculty_bp.route('/certificates/submissions/<int:submission_id>/download')
+@permission_required('faculty.download_certificate')
+def download_certificate(submission_id: int):
+    submission = CertificateModel.find_submission_by_id(submission_id)
+    if submission is None:
+        abort(404)
+
+    user = current_user()
+    _owned_certificate(user, submission.requirement_id)
+
+    try:
+        payload = fetch_proof(submission.file_path)
+    except UploadError:
+        abort(404)
+
+    mimetype, _ = mimetypes.guess_type(submission.original_filename)
+    return send_file(
+        io.BytesIO(payload),
+        mimetype=mimetype or f'application/{submission.file_type}',
+        as_attachment=False,
+        download_name=submission.original_filename,
+    )
 
 
 def _permissions_for_date(members, on_date: date):

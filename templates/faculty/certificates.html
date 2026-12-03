@@ -1,0 +1,191 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import stat, csrf_field, empty_state, date with context %}
+{% block title %}Certificates &middot; {{ APP_NAME }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-head__title">Semester Certificates</h1>
+    <p class="page-head__sub">
+      Online-course certificates your proctor lists upload each semester.
+      Create one per list, then read the list back as submitted or missing.
+    </p>
+  </div>
+  <div class="page-head__actions">
+    <a href="{{ url_for('faculty.proctor_students') }}"
+       class="btn btn-outline-secondary btn-pill">
+      <i class="bi bi-person-check"></i> Proctor Students
+    </a>
+  </div>
+</div>
+
+<div class="stat-grid">
+  {{ stat('Certificates', requirements | length, 'award', 'primary') }}
+  {{ stat('Students', total_students, 'people', 'info') }}
+  {{ stat('Submitted', total_submitted, 'check-circle', 'success') }}
+  {{ stat('Missing', total_missing, 'exclamation-circle', 'danger') }}
+</div>
+
+<div class="row g-3">
+  <div class="col-12 col-xl-8">
+    <div class="card-au">
+      <div class="card-au__head">
+        <h2 class="card-au__title"><i class="bi bi-award"></i> Certificate Rounds</h2>
+        <span class="form-text">
+          {{ requirements | length }} certificate{{ '' if requirements|length == 1 else 's' }}
+        </span>
+      </div>
+
+      {% if requirements %}
+      <div class="au-table-wrap">
+        <table class="table-au">
+          <thead>
+            <tr>
+              <th class="table-au__idx">#</th>
+              <th>Certificate</th>
+              <th>Proctor list</th>
+              <th>Semester</th>
+              <th class="table-au__num">Submitted</th>
+              <th class="table-au__num">Missing</th>
+              <th>Due</th>
+              <th class="table-au__actions">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for requirement in requirements %}
+            <tr>
+              <td class="table-au__idx">{{ loop.index }}</td>
+              <td class="table-au__strong">
+                <a href="{{ url_for('faculty.certificate_detail', requirement_id=requirement.id) }}">
+                  {{ requirement.title }}
+                </a>
+                {% if requirement.is_closed %}
+                  <span class="badge text-bg-secondary ms-1">Closed</span>
+                {% endif %}
+              </td>
+              <td>
+                {{ requirement.group_name }}
+                {% if requirement.group_section %}
+                  <div class="form-text">{{ requirement.group_section }}</div>
+                {% endif %}
+              </td>
+              <td class="text-nowrap">{{ requirement.semester }}</td>
+              <td class="table-au__num">
+                <span class="badge-au badge-au--approved">{{ requirement.submitted_count }}</span>
+              </td>
+              <td class="table-au__num">
+                {% if requirement.missing_count %}
+                  <span class="badge-au badge-au--rejected">{{ requirement.missing_count }}</span>
+                {% else %}
+                  <span class="badge-au badge-au--approved">0</span>
+                {% endif %}
+              </td>
+              <td class="text-nowrap small">
+                {{ requirement.due_label }}
+                {% if requirement.due_date and requirement.is_closed %}
+                  <div class="form-text text-danger">Deadline passed</div>
+                {% endif %}
+              </td>
+              <td class="table-au__actions text-nowrap">
+                <a href="{{ url_for('faculty.certificate_detail', requirement_id=requirement.id) }}"
+                   class="btn btn-sm btn-primary btn-pill">Open</a>
+                <a href="{{ url_for('faculty.export_certificates', requirement_id=requirement.id) }}"
+                   class="btn btn-sm btn-outline-success btn-pill" title="Download Excel">
+                  <i class="bi bi-file-earmark-excel"></i>
+                </a>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="table-foot">
+        <span>
+          Submitted is green and missing is red in the Excel export. Create the
+          same certificate on several lists at once by ticking more than one.
+        </span>
+      </div>
+      {% else %}
+        {{ empty_state('award', 'No certificates yet',
+                       'Create the first certificate round on the right. Students on the selected proctor lists will see it on their Certificates page.') }}
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="col-12 col-xl-4">
+    <div class="card-au">
+      <div class="card-au__head">
+        <h2 class="card-au__title"><i class="bi bi-plus-circle"></i> Create Certificate</h2>
+      </div>
+      <div class="card-au__body">
+        {% if groups %}
+        <form method="post" action="{{ url_for('faculty.create_certificates') }}">
+          {{ csrf_field() }}
+
+          <fieldset class="mb-3">
+            <legend class="form-label fs-6">Proctor lists <span class="text-danger">*</span></legend>
+            <div class="border rounded p-2" style="max-height: 11rem; overflow-y: auto;">
+              {% for group in groups %}
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="group_ids"
+                       value="{{ group.id }}" id="cert-group-{{ group.id }}">
+                <label class="form-check-label" for="cert-group-{{ group.id }}">
+                  {{ group.name }}
+                  <span class="form-text">
+                    {{ group.member_count }} student{{ '' if group.member_count == 1 else 's' }}
+                    {% if group.section_code %} &middot; {{ group.section_code }}{% endif %}
+                  </span>
+                </label>
+              </div>
+              {% endfor %}
+            </div>
+            <div class="form-text">One certificate record is created per selected list.</div>
+          </fieldset>
+
+          <div class="mb-3">
+            <label for="title" class="form-label">Certificate name <span class="text-danger">*</span></label>
+            <input class="form-control" id="title" name="title" required
+                   minlength="3" maxlength="120"
+                   placeholder="e.g. Agile Certificate">
+          </div>
+
+          <div class="row g-2 mb-3">
+            <div class="col-6">
+              <label for="semester" class="form-label">Semester <span class="text-danger">*</span></label>
+              <select class="form-select" id="semester" name="semester" required>
+                <option value="">Choose…</option>
+                {% for semester in semesters %}
+                <option value="{{ semester }}">{{ semester }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-6">
+              <label for="due_date" class="form-label">Due date</label>
+              <input type="date" class="form-control" id="due_date" name="due_date">
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <label for="instructions" class="form-label">Instructions</label>
+            <textarea class="form-control" id="instructions" name="instructions"
+                      rows="2" maxlength="2000"
+                      placeholder="What file should students upload?"></textarea>
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-pill w-100">
+            <i class="bi bi-plus-lg"></i> Create certificate
+          </button>
+          <div class="form-text mt-2">
+            Students can upload or replace their file until the due date. After
+            it passes, the list is locked until you extend the date.
+          </div>
+        </form>
+        {% else %}
+          {{ empty_state('person-check', 'No proctor lists',
+                         'Create a proctor list first, then come back to add its semester certificates.') }}
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

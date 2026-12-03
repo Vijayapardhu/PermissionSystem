@@ -23,6 +23,7 @@ LECTURER_NAV = [
     _item('faculty.classwork', 'bi-journal-check', 'Classwork', 'Teaching'),
 
     _item('faculty.proctor_students', 'bi-person-check', 'Proctor Students', 'Proctoring'),
+    _item('faculty.certificates', 'bi-award', 'Certificates', 'Proctoring'),
 
     # Leave and the substitutions it creates. "My Leave" is where an applicant
     # works, and the inbox is where they answer, so both sit under one heading --
@@ -61,6 +62,7 @@ STUDENT_NAV = [
     _item('student.new_request', 'bi-plus-circle', 'New Request'),
     _item('student.requests', 'bi-journal-text', 'My Requests'),
     _item('student.classes_for_student', 'bi-people', 'My Classes'),
+    _item('student.certificates', 'bi-award', 'Certificates'),
     _item('auth.profile', 'bi-person-circle', 'Account'),
 ]
 
