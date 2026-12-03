@@ -277,6 +277,7 @@ def _register_template_helpers(app: Flask) -> None:
             'now_date': datetime.now().strftime('%Y-%m-%d'),
             'current_user': _current_user,
             'current_path': request.path,
+            'current_query': request.query_string.decode(),
             'nav_items': items,
             'nav_sections': group_sections(items),
             # For templates that link somewhere the sidebar does not list, such as
