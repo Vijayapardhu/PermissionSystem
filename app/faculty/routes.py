@@ -1047,6 +1047,8 @@ def certificates():
     scope = (request.args.get('scope') or '').strip().lower()
     requirements = CertificateModel.find_for_faculty(
         user.id, is_hod=user.is_hod, department=user.department)
+    if user.is_hod:
+        requirements = [r for r in requirements if r.faculty_id == user.id]
     if scope == 'teaching':
         requirements = [r for r in requirements
                         if r.audience_type != 'PROCTOR']
