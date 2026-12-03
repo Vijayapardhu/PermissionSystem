@@ -112,7 +112,10 @@ class ClassModel:
         row = store.get(GROUPS, class_id)
         if not row:
             return None
-        return _to_class(row, _member_counts().get(row['id'], (0, 0)))
+        members = store.documents(MEMBERS, class_id=class_id)
+        counts = (len(members), sum(1 for member in members
+                                    if member.get('student_id')))
+        return _to_class(row, counts)
 
     @staticmethod
     def update_details(class_id: int, name: str, section_code: str = None,
@@ -159,6 +162,100 @@ class ClassModel:
             groups = [g for g in groups if (g.kind or KIND_CLASS) == kind]
         groups.sort(key=lambda g: (_sort_key(g.created_at), g.id), reverse=True)
         return groups
+
+    @staticmethod
+    def list_all(kind: str = KIND_CLASS) -> List[ClassGroup]:
+        """Every group of one kind, alphabetically.
+
+        The certificate picker needs the whole department, not only the caller's
+        own classes, because an HOD or an activity coordinator can target any
+        class. Grouping by section is done at the page, but the order here stays
+        stable so two renders of the same picker do not shuffle.
+        """
+        counts = _member_counts()
+        groups = []
+        for row in store.documents(GROUPS):
+            group = _to_class(row, counts.get(row['id'], (0, 0)))
+            if kind and (group.kind or KIND_CLASS) != kind:
+                continue
+            groups.append(group)
+        groups.sort(key=lambda g: ((g.name or '').casefold(), g.id))
+        return groups
+
+    @staticmethod
+    def find_by_section(section_code: str) -> List[ClassGroup]:
+        """Taught classes in one timetable section."""
+        wanted = (section_code or '').strip().casefold()
+        if not wanted:
+            return []
+        return [
+            group for group in ClassModel.list_all(KIND_CLASS)
+            if (group.section_code or '').strip().casefold() == wanted
+        ]
+
+    @staticmethod
+    def groups_for_student(student_id: int) -> List[ClassGroup]:
+        """Every group this student is on, taught classes included.
+
+        A certificate created for a class or section has to reach the student
+        through the same roster rows the class page reads, so this is the one
+        place that turns memberships into groups. Ordered by id like the
+        proctor lookup, because a student can legitimately be on two rosters.
+        """
+        found = []
+        seen = set()
+        for row in store.documents(MEMBERS, student_id=student_id):
+            class_id = row.get('class_id')
+            if not class_id or class_id in seen:
+                continue
+            seen.add(class_id)
+            group = ClassModel.find_by_id(class_id)
+            if group is not None:
+                found.append(group)
+        found.sort(key=lambda g: g.id)
+        return found
+
+    @staticmethod
+    def group_ids_for_student(student_id: int) -> set:
+        return {group.id for group in ClassModel.groups_for_student(student_id)}
+
+    @staticmethod
+    def section_summary() -> List[dict]:
+        """Sections with their class count and distinct students.
+
+        Used by the broadcast picker. Counting a student once per section, not
+        once per class, matters because the same student can sit in several
+        taught classes that share a timetable section.
+        """
+        class_sections = {}
+        class_counts = {}
+        for row in store.documents(GROUPS):
+            if (row.get('kind') or KIND_CLASS) != KIND_CLASS:
+                continue
+            section = (row.get('section_code') or '').strip()
+            if not section:
+                continue
+            class_id = row.get('id')
+            class_sections[class_id] = section
+            class_counts[section] = class_counts.get(section, 0) + 1
+
+        students = {section: set() for section in class_counts}
+        for row in store.documents(MEMBERS):
+            section = class_sections.get(row.get('class_id'))
+            if section is None:
+                continue
+            roll = (row.get('roll_number') or '').strip().upper()
+            if roll:
+                students[section].add(roll)
+
+        return [
+            {
+                'section': section,
+                'class_count': class_counts[section],
+                'student_count': len(students[section]),
+            }
+            for section in sorted(class_counts, key=str.casefold)
+        ]
 
     @staticmethod
     def delete(class_id: int) -> bool:

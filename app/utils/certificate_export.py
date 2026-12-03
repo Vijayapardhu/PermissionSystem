@@ -52,19 +52,69 @@ SHEET_TITLE_BAD = re.compile(r'[\[\]:*?/\\]')
 
 
 def build_certificate_workbook(requirements, rosters, group=None, proctor=None,
-                               generated_at=None) -> BytesIO:
-    """Build one proctor-list workbook.
+                               generated_at=None, audience_label=None,
+                               organiser_label='Proctor',
+                               detail_label='Proctor list',
+                               extra_details=None) -> BytesIO:
+    """Build one workbook for one audience.
 
-    ``requirements`` are the certificate rounds for one list and term, in the
-    order their columns should appear. ``rosters`` maps ``requirement.id`` to
-    the rows returned by ``CertificateModel.roster``. Passing the rows in keeps
-    this module free of database access, which is what makes the colour and
-    layout output testable without a live store.
+    ``requirements`` are the certificate rounds for one list, class or broad
+    audience and term, in the order their columns should appear. ``rosters``
+    maps ``requirement.id`` to the rows returned by ``CertificateModel.roster``.
+    Passing the rows in keeps this module free of database access, which is what
+    makes the colour and layout output testable without a live store.
     """
     workbook = Workbook()
     sheet = workbook.active
     sheet.title = 'Certificates'
-    _write_sheet(sheet, requirements, rosters, group, proctor, generated_at)
+    _write_sheet(sheet, requirements, rosters, group, proctor, generated_at,
+                 audience_label=audience_label,
+                 organiser_label=organiser_label,
+                 detail_label=detail_label,
+                 extra_details=extra_details)
+    return _payload(workbook)
+
+
+def build_certificate_units_workbook(units, generated_at=None) -> BytesIO:
+    """Build one workbook with a sheet per class/list/audience.
+
+    A combined class round produces one sheet per class, because the college
+    files certificates class-wise even when the request was created once for
+    several classes. Each unit already carries the slice of rows it should show.
+    """
+    workbook = Workbook()
+    workbook.remove(workbook.active)
+    generated_at = generated_at or datetime.now()
+    used_titles = set()
+
+    for unit in units:
+        requirements = unit.get('requirements') or []
+        if not requirements:
+            continue
+        label = unit.get('sheet_label') or 'Certificates'
+        if label == 'Certificates':
+            title = _sheet_title_for(label, used_titles)
+        elif unit.get('group') is not None and unit.get('detail_label') in (
+                'Class', 'Proctor list'):
+            # Excel caps a sheet name at 31 characters. Prefer keeping the
+            # section suffix ("Class C - Z144") over the tail of a long name.
+            title = _sheet_title(unit['group'], used_titles)
+        else:
+            title = _sheet_title_for(label, used_titles)
+        sheet = workbook.create_sheet(title)
+        _write_sheet(
+            sheet, requirements, unit.get('rosters') or {},
+            unit.get('group'), unit.get('organiser'), generated_at,
+            audience_label=unit.get('audience_label'),
+            organiser_label=unit.get('organiser_label', 'Proctor'),
+            detail_label=unit.get('detail_label', 'Proctor list'),
+            extra_details=unit.get('extra_details'),
+        )
+
+    if not workbook.sheetnames:
+        sheet = workbook.create_sheet('Certificates')
+        _write_sheet(sheet, [], {}, None, None, generated_at)
+
     return _payload(workbook)
 
 
@@ -97,7 +147,9 @@ def build_overall_certificate_workbook(groups, requirements_by_group, rosters,
     return _payload(workbook)
 
 
-def _write_sheet(sheet, requirements, rosters, group, proctor, generated_at):
+def _write_sheet(sheet, requirements, rosters, group, proctor, generated_at,
+                 audience_label=None, organiser_label='Proctor',
+                 detail_label='Proctor list', extra_details=None):
     """Write the report table and header block onto one worksheet."""
     generated_at = generated_at or datetime.now()
     ordered = sorted(requirements, key=lambda r: (str(r.created_at or ''), r.id))
@@ -107,10 +159,13 @@ def _write_sheet(sheet, requirements, rosters, group, proctor, generated_at):
         (students[key]['roll_number'] or '').casefold(), key))
 
     last_column = 3 + len(ordered) + 1
-    _header_block(sheet, ordered, group, proctor, len(students), generated_at,
-                  last_column)
+    header_row = _header_block(
+        sheet, ordered, group, proctor, len(students), generated_at,
+        last_column, audience_label=audience_label,
+        organiser_label=organiser_label,
+        detail_label=detail_label,
+        extra_details=extra_details)
 
-    header_row = 10
     headers = ['S.No', 'Roll Number', 'Name']
     headers.extend(_certificate_labels(ordered))
     headers.append('Total Submitted')
@@ -178,7 +233,13 @@ def _sheet_title(group, used_titles):
     else:
         name = name[:SHEET_TITLE_MAX]
 
-    name = SHEET_TITLE_BAD.sub('-', name).strip() or 'Proctor list'
+    return _sheet_title_for(name, used_titles)
+
+
+def _sheet_title_for(name, used_titles):
+    """A stable, unique Excel sheet name from any audience label."""
+    name = (name or 'Certificates').strip()[:SHEET_TITLE_MAX]
+    name = SHEET_TITLE_BAD.sub('-', name).strip() or 'Certificates'
     candidate = name
     index = 2
     while candidate.casefold() in used_titles:
@@ -221,7 +282,8 @@ def _certificate_labels(requirements):
 
 
 def _header_block(sheet, requirements, group, proctor, strength, generated_at,
-                  last_column):
+                  last_column, audience_label=None, organiser_label='Proctor',
+                  detail_label='Proctor list', extra_details=None):
     sheet.merge_cells(start_row=1, start_column=1,
                       end_row=1, end_column=last_column)
     title = sheet.cell(row=1, column=1,
@@ -229,13 +291,14 @@ def _header_block(sheet, requirements, group, proctor, strength, generated_at,
     title.font = TITLE_FONT
     title.alignment = Alignment(horizontal='left', vertical='center')
 
-    list_label = ''
-    if group is not None:
-        list_label = group.name or ''
-        if group.section_code:
-            list_label = f'{list_label} - {group.section_code}'
-    elif requirements:
-        list_label = requirements[0].group_label
+    list_label = audience_label or ''
+    if not list_label:
+        if group is not None:
+            list_label = group.name or ''
+            if group.section_code:
+                list_label = f'{list_label} - {group.section_code}'
+        elif requirements:
+            list_label = requirements[0].group_label
 
     contact = ''
     if proctor is not None:
@@ -248,14 +311,15 @@ def _header_block(sheet, requirements, group, proctor, strength, generated_at,
     years = sorted({r.academic_year for r in requirements if r.academic_year})
 
     details = [
-        ('Proctor', (proctor.name if proctor is not None else '') or '-'),
-        ('Proctor contact', contact or '-'),
-        ('Proctor list', list_label or '-'),
+        (organiser_label, (proctor.name if proctor is not None else '') or '-'),
+        (f'{organiser_label} contact', contact or '-'),
+        (detail_label, list_label or '-'),
         ('Strength', strength),
         ('Semester', ', '.join(semesters) or '-'),
     ]
     if years:
         details.append(('Academic year', ', '.join(years)))
+    details.extend(extra_details or [])
 
     row_number = 3
     for label, value in details:
@@ -272,6 +336,7 @@ def _header_block(sheet, requirements, group, proctor, strength, generated_at,
         value=f'Generated {generated_at.strftime("%d %b %Y, %I:%M %p")}')
     generated.font = Font(name=FONT_NAME, size=9, italic=True,
                           color='666666')
+    return row_number + 1
 
 
 def _table_header(sheet, row_number, headers):
@@ -296,4 +361,8 @@ def _widths(sheet, widths):
         sheet.column_dimensions[get_column_letter(index)].width = width
 
 
-__all__ = ['build_certificate_workbook', 'build_overall_certificate_workbook']
+__all__ = [
+    'build_certificate_workbook',
+    'build_certificate_units_workbook',
+    'build_overall_certificate_workbook',
+]

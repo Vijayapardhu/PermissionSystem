@@ -393,7 +393,7 @@ def upload_certificate(requirement_id: int):
     if requirement.is_closed:
         flash(
             f'The deadline for "{requirement.title}" was '
-            f'{requirement.due_label}. Ask your proctor to extend it.',
+            f'{requirement.due_label}. Ask the organiser to extend it.',
             'danger',
         )
         return redirect(back)

@@ -131,6 +131,22 @@ class EventModel:
         return EventModel.match_reason(reason, EventModel.list_all())
 
     @staticmethod
+    def for_coordinator(faculty_id: int) -> List[Event]:
+        """Events whose effective coordinator is this lecturer.
+
+        A sub-event without its own coordinator inherits its parent's, so this
+        uses the same lookup routing does. That is what makes "I am the activity
+        coordinator" mean the same thing on the certificate page as it does on
+        the request queue.
+        """
+        events = EventModel.list_all()
+        by_id = {event.id: event for event in events}
+        return [
+            event for event in events
+            if EventModel.effective_coordinator(event, by_id) == faculty_id
+        ]
+
+    @staticmethod
     def effective_coordinator(event: Event, by_id: dict = None) -> Optional[int]:
         """The coordinator id in force: the event's own, else its parent's."""
         if event.coordinator_id:

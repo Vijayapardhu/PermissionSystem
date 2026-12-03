@@ -17,6 +17,7 @@
       {{ requirement.group_label }}
       &middot; {{ requirement.semester_label }}
       {% if requirement.academic_year %} &middot; {{ requirement.academic_year }}{% endif %}
+      {% if requirement.event_name %} &middot; {{ requirement.event_name }}{% endif %}
     </p>
   </div>
   <div class="page-head__actions">
@@ -53,6 +54,56 @@
 </div>
 {% endif %}
 
+{% if breakdown and breakdown|length > 1 %}
+<div class="card-au mb-3">
+  <div class="card-au__head">
+    <h2 class="card-au__title"><i class="bi bi-diagram-3"></i> Class-wise Breakdown</h2>
+    <span class="form-text">
+      One round, {{ requirement.class_count }} classes, one upload per student
+    </span>
+  </div>
+  <div class="au-table-wrap">
+    <table class="table-au">
+      <thead>
+        <tr>
+          <th>Class</th>
+          <th>Class teacher</th>
+          <th class="table-au__num">Strength</th>
+          <th class="table-au__num">Submitted</th>
+          <th class="table-au__num">Missing</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in breakdown %}
+        <tr>
+          <td class="table-au__strong">
+            {{ item.group.name }}
+            {% if item.group.section_code %}
+              <div class="form-text">{{ item.group.section_code }}</div>
+            {% endif %}
+          </td>
+          <td class="small text-muted">
+            {{ item.teacher_name or '-' }}
+          </td>
+          <td class="table-au__num">{{ item.members }}</td>
+          <td class="table-au__num">
+            <span class="badge-au badge-au--approved">{{ item.submitted }}</span>
+          </td>
+          <td class="table-au__num">
+            {% if item.missing %}
+              <span class="badge-au badge-au--rejected">{{ item.missing }}</span>
+            {% else %}
+              <span class="badge-au badge-au--approved">0</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
 {% if requirement.is_closed %}
 <div class="alert alert-warning">
   <i class="bi bi-lock"></i>
@@ -66,10 +117,32 @@
     <h2 class="card-au__title"><i class="bi bi-list-check"></i> Submission Status</h2>
     <span class="form-text">
       {{ requirement.submitted_count }} of {{ requirement.group_members }} submitted
+      {% if query %} &middot; {{ total_rows }} match{{ '' if total_rows == 1 else 'es' }}{% endif %}
     </span>
   </div>
 
+  <div class="card-au__body pb-0">
+    <form method="get" class="row g-2 align-items-center">
+      <div class="col">
+        <label class="visually-hidden" for="certificate-search">Search</label>
+        <input class="form-control" id="certificate-search" name="q"
+               value="{{ query }}" placeholder="Search roll number, name or class">
+      </div>
+      <div class="col-auto">
+        <button type="submit" class="btn btn-outline-primary btn-pill">
+          <i class="bi bi-search"></i> Search
+        </button>
+        {% if query %}
+        <a href="{{ url_for('faculty.certificate_detail', requirement_id=requirement.id) }}"
+           class="btn btn-outline-secondary btn-pill">Clear</a>
+        {% endif %}
+      </div>
+    </form>
+  </div>
+
   {% if rows %}
+  {% set show_class = (requirement.audience_type == 'CLASS' and requirement.class_count > 1) or requirement.audience_type == 'SECTION' %}
+  {% set start_index = (page - 1) * 100 %}
   <div class="au-table-wrap">
     <table class="table-au">
       <thead>
@@ -77,6 +150,7 @@
           <th class="table-au__idx">#</th>
           <th>PIN</th>
           <th>Student</th>
+          {% if show_class %}<th>Class</th>{% endif %}
           <th>Status</th>
           <th>Uploaded</th>
           <th>File</th>
@@ -86,9 +160,12 @@
       <tbody>
         {% for row in rows %}
         <tr>
-          <td class="table-au__idx">{{ loop.index }}</td>
+          <td class="table-au__idx">{{ start_index + loop.index }}</td>
           <td>{{ roll(row.roll_number) }}</td>
           <td class="text-nowrap">{{ row.student_name }}</td>
+          {% if show_class %}
+          <td class="small text-muted">{{ row.class_label }}</td>
+          {% endif %}
           <td>
             {% if row.submitted %}
               <span class="badge-au badge-au--approved">
@@ -123,16 +200,35 @@
       </tbody>
     </table>
   </div>
+  {% if pages > 1 %}
+  <nav class="p-3" aria-label="Submission pages">
+    <ul class="pagination pagination-sm mb-0 flex-wrap">
+      {% for page_number in range(1, pages + 1) %}
+      <li class="page-item {{ 'active' if page_number == page }}">
+        <a class="page-link"
+           href="{{ url_for('faculty.certificate_detail', requirement_id=requirement.id, q=query, page=page_number) }}">
+          {{ page_number }}
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+  </nav>
+  {% endif %}
   <div class="table-foot">
     <span>
       Missing students are the ones to follow up with. The Excel export lists
-      every student on the proctor list, with one column per certificate for
-      this semester. Submitted is green and missing is red.
+      every student in the audience, with one column per certificate for this
+      semester. Submitted is green and missing is red.
     </span>
   </div>
   {% else %}
-    {{ empty_state('people', 'This proctor list is empty',
-                   'Add students to the list before asking them to upload a certificate.') }}
+    {% if query %}
+      {{ empty_state('search', 'No matching students',
+                     'Try a different roll number, name or class.') }}
+    {% else %}
+      {{ empty_state('people', 'This audience is empty',
+                     'Add students to the class or list before asking them to upload a certificate.') }}
+    {% endif %}
   {% endif %}
 </div>
 

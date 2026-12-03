@@ -54,8 +54,9 @@ from app import create_app  # noqa: E402
 from app.models import UserRole  # noqa: E402
 from app.models.certificate import CertificateModel  # noqa: E402
 from app.models.classes import (  # noqa: E402
-    ClassModel, MemberModel, KIND_PROCTOR,
+    ClassModel, MemberModel, KIND_CLASS, KIND_PROCTOR,
 )
+from app.models.events import EventModel  # noqa: E402
 from app.models.user import UserModel  # noqa: E402
 from app.utils.files import UploadError  # noqa: E402
 
@@ -119,6 +120,12 @@ def upload(client, requirement_id, filename='cert.pdf', payload=b'%PDF-1.4\n%%EO
     )
 
 
+def sheet_label(group):
+    """The sheet name Excel allows: the section suffix is kept, not truncated."""
+    suffix = f' - {group.section_code}'
+    return f'{group.name[:31 - len(suffix)]}{suffix}'
+
+
 print('=' * 70)
 print('1. SEED')
 print('=' * 70)
@@ -140,6 +147,11 @@ student2 = UserModel.create(
 student3 = UserModel.create(
     f'test-student-3-{suffix}', f'cert.student3.{suffix}@adityauniversity.in',
     'CERT TEST STUDENT THREE', UserRole.STUDENT, roll_number='CERT003')
+custom_roll = f'26B21CS9{suffix[-3:]}'
+unknown_roll = f'26B21CS8{suffix[-3:]}'
+student4 = UserModel.create(
+    f'test-student-4-{suffix}', f'cert.student4.{suffix}@adityauniversity.in',
+    'CERT TEST STUDENT FOUR', UserRole.STUDENT, roll_number=custom_roll)
 
 group_a = ClassModel.create(
     f'Cert Test A {suffix}', faculty.id, section_code='A',
@@ -150,6 +162,15 @@ group_b = ClassModel.create(
 
 MemberModel.add_members(group_a.id, ['CERT001', 'CERT002'])
 MemberModel.add_members(group_b.id, ['CERT001', 'CERT003'])
+
+class_c = ClassModel.create(
+    f'Cert Class C {suffix}', faculty.id, section_code=f'Z{suffix}',
+    academic_year='2026-27', kind=KIND_CLASS)
+class_d = ClassModel.create(
+    f'Cert Class D {suffix}', faculty.id, section_code=f'Y{suffix}',
+    academic_year='2026-27', kind=KIND_CLASS)
+MemberModel.add_members(class_c.id, ['CERT001', 'CERT002'])
+MemberModel.add_members(class_d.id, ['CERT002', 'CERT003'])
 
 check('test faculty created', faculty.id > 0)
 check('two proctor lists created',
@@ -420,9 +441,179 @@ check('  -> each sheet carries its own list strength',
 
 CertificateModel.delete(extra.id)
 
+other_faculty_client = app.test_client()
+login(other_faculty_client, other_faculty.email)
+
 print()
 print('=' * 70)
-print('6. OWNERSHIP')
+print('6. CLASS AND BROAD AUDIENCES')
+print('=' * 70)
+
+class_title = f'Class Activity Certificate {suffix}'
+response = post(faculty_client, '/faculty/certificates/new', {
+    'audience_type': 'CLASS',
+    'class_ids': [str(class_c.id), str(class_d.id)],
+    'title': class_title,
+    'semester': '3-1',
+    'due_date': (date.today() + timedelta(days=2)).isoformat(),
+})
+check('a class round is created', response.status_code == 302,
+      f'got {response.status_code}')
+class_req = next(
+    (row for row in CertificateModel.find_for_faculty(faculty.id)
+     if row.title == class_title), None)
+check('  -> one combined round, not one per class', class_req is not None)
+check('  -> the combined audience de-duplicates the student in two classes',
+      class_req.group_members == 3, class_req.group_members)
+check('  -> both classes are held on the round', class_req.class_count == 2,
+      class_req.class_count)
+check('  -> a class student sees the round',
+      class_req.id in {row.id for row in
+                       CertificateModel.find_for_student(student1.id)})
+
+response = upload(student_client, class_req.id, 'class-upload.pdf')
+refreshed_class = CertificateModel.find_by_id(class_req.id)
+check('a class student uploads once for both classes',
+      refreshed_class.submitted_count == 1,
+      refreshed_class.submitted_count)
+breakdown = CertificateModel.class_breakdown(refreshed_class)
+check('  -> the breakdown is class-wise',
+      len(breakdown) == 2
+      and sum(item['members'] for item in breakdown) == 4
+      and sum(item['submitted'] for item in breakdown) == 1,
+      [(item['group'].name, item['members'], item['submitted'])
+       for item in breakdown])
+
+response = faculty_client.get(
+    f'/faculty/certificates/{class_req.id}')
+body = text(response)
+check('class detail page shows the class-wise breakdown',
+      'Class-wise Breakdown' in body
+      and class_c.name in body and class_d.name in body)
+
+response = faculty_client.get(
+    f'/faculty/certificates/{class_req.id}/export')
+class_book = load_workbook(io.BytesIO(response.data))
+check('the class round exports one sheet per class',
+      class_book.sheetnames == [
+          sheet_label(class_c),
+          sheet_label(class_d),
+      ], class_book.sheetnames)
+check('  -> each class sheet carries its own strength',
+      class_book[class_book.sheetnames[0]].cell(row=6, column=2).value == 2
+      and class_book[class_book.sheetnames[1]].cell(row=6, column=2).value == 2,
+      [class_book[name].cell(row=6, column=2).value
+       for name in class_book.sheetnames])
+
+# A coordinator is the effective coordinator of an event. That assignment is
+# what lets them create a section round, without a second approval step.
+event = EventModel.create(f'Cert Activity {suffix}', coordinator_id=faculty.id)
+section_title = f'Section Certificate {suffix}'
+response = post(faculty_client, '/faculty/certificates/new', {
+    'audience_type': 'SECTION',
+    'section_code': class_c.section_code,
+    'event_id': str(event.id),
+    'title': section_title,
+    'semester': '3-1',
+})
+check('a coordinator can create a section round',
+      response.status_code == 302, f'got {response.status_code}')
+section_req = next(
+    (row for row in CertificateModel.find_for_faculty(faculty.id)
+     if row.title == section_title), None)
+check('  -> the section roster is the union of its classes',
+      section_req is not None and section_req.group_members == 2,
+      section_req.group_members if section_req else None)
+check('  -> the activity is recorded on the round',
+      section_req.event_name == event.name, section_req.event_name)
+
+# An uploaded roll list may contain a roll that has no account yet. It stays on
+# the roster as Not provisioned rather than disappearing from the count.
+custom_title = f'Roll List Certificate {suffix}'
+rolls_csv = f'{custom_roll}\n{unknown_roll}\n'.encode()
+response = faculty_client.post(
+    '/faculty/certificates/new',
+    data={
+        '_csrf_token': csrf(faculty_client),
+        'audience_type': 'CUSTOM',
+        'event_id': str(event.id),
+        'title': custom_title,
+        'semester': '3-1',
+        'rolls_file': (io.BytesIO(rolls_csv), 'rolls.csv'),
+    },
+    content_type='multipart/form-data',
+)
+check('a coordinator can create a roll-list round',
+      response.status_code == 302, f'got {response.status_code}')
+custom_req = next(
+    (row for row in CertificateModel.find_for_faculty(faculty.id)
+     if row.title == custom_title), None)
+check('  -> both the known and unknown roll are on the audience',
+      custom_req is not None and custom_req.group_members == 2,
+      custom_req.group_members if custom_req else None)
+custom_rows = CertificateModel.roster(custom_req)
+check('  -> the unknown roll is marked Not provisioned',
+      any(row.student_name == 'Not provisioned'
+          and row.roll_number == unknown_roll for row in custom_rows))
+check('  -> the known roll is linked to the student',
+      any(row.student_id == student4.id for row in custom_rows))
+
+# The HOD may act for the department without attaching an activity.
+hod = UserModel.create(
+    f'test-hod-{suffix}', f'cert.hod.{suffix}@adityauniversity.in',
+    'CERT TEST HOD', UserRole.HOD, department='CSE')
+hod_client = app.test_client()
+login(hod_client, hod.email)
+response = hod_client.get('/faculty/certificates')
+check('the HOD page offers the broad audiences',
+      'All department students' in text(response)
+      and 'Whole timetable section' in text(response))
+department_title = f'Department Certificate {suffix}'
+response = post(hod_client, '/faculty/certificates/new', {
+    'audience_type': 'DEPARTMENT',
+    'department': 'CSE',
+    'title': department_title,
+    'semester': '3-1',
+})
+check('the HOD creates a department round without an activity',
+      response.status_code == 302, f'got {response.status_code}')
+department_req = next(
+    (row for row in CertificateModel.find_for_faculty(
+        hod.id, is_hod=True) if row.title == department_title), None)
+check('  -> it covers the department students',
+      department_req is not None and department_req.group_members >= 3,
+      department_req.group_members if department_req else None)
+
+# A plain lecturer who is neither the HOD nor a coordinator cannot create a
+# broad round, even by posting the hidden audience type.
+response = post(other_faculty_client, '/faculty/certificates/new', {
+    'audience_type': 'SECTION',
+    'section_code': class_c.section_code,
+    'title': f'Not Allowed {suffix}',
+    'semester': '3-1',
+})
+check('a plain lecturer cannot create a section round',
+      response.status_code == 403, f'got {response.status_code}')
+
+response = other_faculty_client.get(
+    f'/faculty/certificates/{class_req.id}')
+check("another class teacher cannot open a class they do not own",
+      response.status_code == 403, f'got {response.status_code}')
+
+# The same plain lecturer cannot seed a class round by posting a class id that
+# was never offered to them.
+response = post(other_faculty_client, '/faculty/certificates/new', {
+    'audience_type': 'CLASS',
+    'class_ids': [str(class_c.id)],
+    'title': f'Not My Class {suffix}',
+    'semester': '3-1',
+})
+check('a class id outside the picker is refused',
+      response.status_code == 403, f'got {response.status_code}')
+
+print()
+print('=' * 70)
+print('7. OWNERSHIP')
 print('=' * 70)
 
 submission = CertificateModel.find_submission(req_a.id, student1.id)
@@ -532,10 +723,14 @@ check('certificates page offers the overall export',
 
 response = faculty_client.get('/faculty/certificates/export-all')
 one_list = load_workbook(io.BytesIO(response.data))
-check('overall export with one list stays a single sheet',
-      one_list.sheetnames == [
+check('overall export carries every audience as its own sheet',
+      {
+          sheet_label(class_c),
+          sheet_label(class_d),
           f'{group_a.name} - {group_a.section_code}',
-      ], one_list.sheetnames)
+          f'Section {class_c.section_code}',
+          'Uploaded roll list (2 students)',
+      } <= set(one_list.sheetnames), one_list.sheetnames)
 
 response = student_client.get('/student/dashboard')
 body = text(response)

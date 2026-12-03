@@ -26,7 +26,10 @@ from app.models.classes import (
     ClassModel, MemberModel, ProctorModel,
     KIND_CLASS, KIND_PROCTOR,
 )
-from app.models.certificate import CertificateModel, SEMESTERS
+from app.models.certificate import (
+    AUDIENCE_CLASS, AUDIENCE_CUSTOM, AUDIENCE_DEPARTMENT, AUDIENCE_PROCTOR,
+    AUDIENCE_SECTION, BROAD_AUDIENCES, CertificateModel, SEMESTERS,
+)
 from app.models.classwork import (
     ClassworkModel, ObjectionModel, attach_classwork_context,
 )
@@ -79,7 +82,8 @@ from app.permissions.service import (
 )
 from app.utils.changes import diff_fields, summarise
 from app.utils.certificate_export import (
-    build_certificate_workbook, build_overall_certificate_workbook,
+    build_certificate_units_workbook, build_certificate_workbook,
+    build_overall_certificate_workbook,
 )
 from app.utils.files import UploadError, fetch_proof
 from app.utils.qr import letter_qr
@@ -880,16 +884,54 @@ def delete_proctor_group(group_id: int):
 # both lists harder to read.
 
 def _owned_certificate(user, requirement_id: int):
-    """Fetch a certificate requirement, enforcing ownership of its list."""
+    """Fetch a certificate requirement this lecturer may read."""
     requirement = CertificateModel.find_by_id(requirement_id)
     if requirement is None:
         abort(404)
-    group = ClassModel.find_by_id(requirement.group_id)
-    if group is None or not group.is_proctor_group:
-        abort(404)
-    if not user.is_hod and group.faculty_id != user.id:
+    if not CertificateModel.can_view(user, requirement):
         abort(403)
     return requirement
+
+
+def _managed_certificate(user, requirement_id: int):
+    """Fetch a certificate requirement this lecturer may edit or delete."""
+    requirement = CertificateModel.find_by_id(requirement_id)
+    if requirement is None:
+        abort(404)
+    if not CertificateModel.can_manage(user, requirement):
+        abort(403)
+    return requirement
+
+
+def _certificate_context(user):
+    """Everything the create panel needs for this lecturer.
+
+    Plain lecturers get their own classes and proctor lists. A coordinator also
+    gets the broad audience controls and the activities that authorise them.
+    The HOD gets those controls without an activity, because the department
+    office is allowed to ask the department directly.
+    """
+    classes = ClassModel.find_for_faculty(user.id, kind=KIND_CLASS)
+    proctor_groups = ClassModel.find_for_faculty(user.id, kind=KIND_PROCTOR)
+
+    coordinated = []
+    broad = bool(user.is_hod)
+    if user.is_hod:
+        from app.models.events import EventModel
+        coordinated = EventModel.list_all()
+    else:
+        from app.models.events import EventModel
+        coordinated = EventModel.for_coordinator(user.id)
+        broad = bool(coordinated)
+
+    return {
+        'classes': classes,
+        'proctor_groups': proctor_groups,
+        'all_classes': ClassModel.list_all(KIND_CLASS) if broad else [],
+        'sections': ClassModel.section_summary() if broad else [],
+        'coordinated_events': coordinated,
+        'can_broadcast': broad,
+    }
 
 
 def _certificate_due_date(raw):
@@ -903,30 +945,124 @@ def _certificate_due_date(raw):
     return parsed, None
 
 
+def _certificate_export_units(requirement):
+    """One workbook unit per class/list/audience for this round's term.
+
+    A proctor round is one sheet. A class round is split class-wise, because the
+    college files certificates that way. A broad round is one sheet for its
+    audience. Term-wide reads mean the sheet also carries the other certificates
+    the same students were asked for that semester, which is the report the
+    department actually wants rather than one download per certificate.
+    """
+    term = CertificateModel.find_for_term(
+        requirement.semester, requirement.academic_year)
+
+    if requirement.audience_type == AUDIENCE_PROCTOR:
+        requirements = [
+            row for row in term
+            if row.audience_type == AUDIENCE_PROCTOR
+            and row.group_id == requirement.group_id
+        ] or [requirement]
+        return [{
+            'sheet_label': 'Certificates',
+            'audience_label': None,
+            'detail_label': 'Proctor list',
+            'organiser_label': 'Proctor',
+            'group': requirement.groups[0] if requirement.groups else None,
+            'organiser': UserModel.find_by_id(
+                requirement.groups[0].faculty_id)
+            if requirement.groups else None,
+            'requirements': requirements,
+            'rosters': {
+                row.id: CertificateModel.roster(row) for row in requirements
+            },
+            'extra_details': _event_details(requirements),
+        }]
+
+    if requirement.audience_type == AUDIENCE_CLASS:
+        units = []
+        for group in requirement.groups:
+            requirements = [
+                row for row in term
+                if row.audience_type == AUDIENCE_CLASS
+                and group.id in row.group_ids
+            ] or [requirement]
+            units.append({
+                'sheet_label': _group_label(group),
+                'audience_label': _group_label(group),
+                'detail_label': 'Class',
+                'organiser_label': 'Class teacher',
+                'group': group,
+                'organiser': UserModel.find_by_id(group.faculty_id),
+                'requirements': requirements,
+                'rosters': {
+                    row.id: CertificateModel.roster_for_group(row, group.id)
+                    for row in requirements
+                },
+                'extra_details': _event_details(requirements),
+            })
+        return units
+
+    requirements = [
+        row for row in term
+        if row.audience_key == requirement.audience_key
+    ] or [requirement]
+    return [{
+        'sheet_label': requirement.audience_label,
+        'audience_label': requirement.audience_label,
+        'detail_label': 'Audience',
+        'organiser_label': 'Organiser',
+        'group': None,
+        'organiser': UserModel.find_by_id(requirement.faculty_id),
+        'requirements': requirements,
+        'rosters': {
+            row.id: CertificateModel.roster(row) for row in requirements
+        },
+        'extra_details': _event_details(requirements),
+    }]
+
+
+def _event_details(requirements):
+    names = sorted({row.event_name for row in requirements if row.event_name})
+    return [('Activity', ', '.join(names))] if names else []
+
+
+def _group_label(group):
+    section = (group.section_code or '').strip()
+    return f'{group.name} - {section}' if section else group.name
+
+
 @faculty_bp.route('/certificates')
 @permission_required('faculty.certificates')
 def certificates():
     user = current_user()
-    groups = ClassModel.find_for_faculty(user.id, kind=KIND_PROCTOR)
-    requirements = CertificateModel.find_for_faculty(user.id)
+    context = _certificate_context(user)
+    requirements = CertificateModel.find_for_faculty(
+        user.id, is_hod=user.is_hod, department=user.department)
 
     # A list can carry several certificates, so counting each round's roster
-    # would count the same students again. The page's "Students" tile is the
-    # number of distinct students across the lists the lecturer proctors.
-    group_strengths = {}
+    # would count the same students again. The page's "Students" tile keeps the
+    # largest strength per audience -- one list, one class round, one section.
+    audience_strengths = {}
     for requirement in requirements:
-        group_strengths[requirement.group_id] = max(
-            group_strengths.get(requirement.group_id, 0),
+        key = requirement.audience_key
+        audience_strengths[key] = max(
+            audience_strengths.get(key, 0),
             requirement.group_members,
         )
 
     return render_template(
         'faculty/certificates.html',
         user=user,
-        groups=groups,
+        groups=context['proctor_groups'],
+        classes=context['classes'],
+        all_classes=context['all_classes'],
+        sections=context['sections'],
+        coordinated_events=context['coordinated_events'],
+        can_broadcast=context['can_broadcast'],
         requirements=requirements,
         semesters=SEMESTERS,
-        total_students=sum(group_strengths.values()),
+        total_students=sum(audience_strengths.values()),
         total_submitted=sum(r.submitted_count for r in requirements),
         total_missing=sum(r.missing_count for r in requirements),
     )
@@ -936,24 +1072,20 @@ def certificates():
 @permission_required('faculty.create_certificates')
 def create_certificates():
     user = current_user()
-    groups = ClassModel.find_for_faculty(user.id, kind=KIND_PROCTOR)
-    by_id = {str(group.id): group for group in groups}
-
-    selected = []
-    for raw in dict.fromkeys(request.form.getlist('group_ids')):
-        group = by_id.get(raw)
-        if group is not None:
-            selected.append(group)
+    context = _certificate_context(user)
 
     title = (request.form.get('title') or '').strip()
     semester = (request.form.get('semester') or '').strip()
     instructions = (request.form.get('instructions') or '').strip()
     due_date, date_error = _certificate_due_date(
         request.form.get('due_date'))
+    audience_type = (request.form.get('audience_type') or '').strip().upper()
+    if audience_type not in (
+            AUDIENCE_PROCTOR, AUDIENCE_CLASS, AUDIENCE_SECTION,
+            AUDIENCE_DEPARTMENT, AUDIENCE_CUSTOM):
+        audience_type = (AUDIENCE_PROCTOR if request.form.getlist('group_ids')
+                         else AUDIENCE_CLASS)
 
-    if not selected:
-        flash('Select at least one proctor list.', 'danger')
-        return redirect(url_for('faculty.certificates'))
     if len(title) < 3:
         flash('Give the certificate a name of at least 3 characters.', 'danger')
         return redirect(url_for('faculty.certificates'))
@@ -972,38 +1104,174 @@ def create_certificates():
         flash(date_error, 'danger')
         return redirect(url_for('faculty.certificates'))
 
-    created, skipped = [], []
-    for group in selected:
-        if CertificateModel.find_existing(group.id, title, semester):
-            skipped.append(group.name)
-            continue
-        created.extend(CertificateModel.create_for_groups(
-            [group], user.id, title, semester, instructions, due_date))
+    event = None
+    raw_event = (request.form.get('event_id') or '').strip()
+    if raw_event:
+        from app.models.events import EventModel
+        try:
+            event = EventModel.find_by_id(int(raw_event))
+        except (TypeError, ValueError):
+            event = None
+        if event is None:
+            flash('Choose a valid activity for this certificate.', 'danger')
+            return redirect(url_for('faculty.certificates'))
+        if not user.is_hod:
+            coordinated = {row.id for row in EventModel.for_coordinator(user.id)}
+            if event.id not in coordinated:
+                abort(403)
 
-    if created and skipped:
-        flash(
-            f'Created "{title}" for {len(created)} '
-            f'{"list" if len(created) == 1 else "lists"}; '
-            f'{len(skipped)} already had that certificate for this semester.',
-            'warning',
-        )
-    elif created:
-        flash(
-            f'Created "{title}" for {len(created)} '
-            f'{"list" if len(created) == 1 else "lists"}.',
-            'success',
-        )
-    else:
-        flash(
-            'That certificate already exists for the selected '
-            f'{"list" if len(skipped) == 1 else "lists"} this semester.',
-            'info',
-        )
+    def finish(created):
+        if len(created) == 1:
+            return redirect(url_for('faculty.certificate_detail',
+                                    requirement_id=created[0].id))
+        return redirect(url_for('faculty.certificates'))
 
-    if len(created) == 1:
-        return redirect(url_for('faculty.certificate_detail',
-                                requirement_id=created[0].id))
-    return redirect(url_for('faculty.certificates'))
+    if audience_type == AUDIENCE_PROCTOR:
+        by_id = {str(group.id): group for group in context['proctor_groups']}
+        requested = set(request.form.getlist('group_ids'))
+        if requested - set(by_id):
+            abort(403)
+        selected = []
+        for raw in dict.fromkeys(request.form.getlist('group_ids')):
+            group = by_id.get(raw)
+            if group is not None:
+                selected.append(group)
+        if not selected:
+            flash('Select at least one proctor list.', 'danger')
+            return redirect(url_for('faculty.certificates'))
+
+        created, skipped = [], []
+        for group in selected:
+            if CertificateModel.find_existing(group.id, title, semester):
+                skipped.append(group.name)
+                continue
+            created.extend(CertificateModel.create_for_groups(
+                [group], user.id, title, semester, instructions, due_date))
+        if not created:
+            flash('That certificate already exists on the selected proctor '
+                  'list for this semester.', 'info')
+            return redirect(url_for('faculty.certificates'))
+        if skipped:
+            flash(f'Created "{title}" for {len(created)} '
+                  f'{"list" if len(created) == 1 else "lists"}; '
+                  f'{len(skipped)} already had it this semester.', 'warning')
+        else:
+            flash(f'Created "{title}" for {len(created)} '
+                  f'{"list" if len(created) == 1 else "lists"}.', 'success')
+        return finish(created)
+
+    if audience_type == AUDIENCE_CLASS:
+        available = {str(group.id): group for group in
+                     (context['all_classes'] if context['can_broadcast']
+                      else context['classes'])}
+        requested = set(request.form.getlist('class_ids'))
+        if requested - set(available):
+            abort(403)
+        selected = []
+        for raw in dict.fromkeys(request.form.getlist('class_ids')):
+            group = available.get(raw)
+            if group is not None:
+                selected.append(group)
+        if not selected:
+            flash('Select at least one class.', 'danger')
+            return redirect(url_for('faculty.certificates'))
+
+        own_ids = {group.id for group in context['classes']}
+        cross_class = bool({group.id for group in selected} - own_ids)
+        if cross_class and not user.is_hod and event is None:
+            flash('Choose the activity that authorises this cross-class '
+                  'certificate.', 'danger')
+            return redirect(url_for('faculty.certificates'))
+        if cross_class and not context['can_broadcast']:
+            abort(403)
+
+        existing = CertificateModel.find_existing(
+            audience_type=AUDIENCE_CLASS,
+            title=title, semester=semester,
+            group_ids=[group.id for group in selected],
+            event_id=event.id if event else None,
+        )
+        if existing is not None:
+            flash('That certificate already exists for the selected classes '
+                  'this semester.', 'info')
+            return redirect(url_for('faculty.certificates'))
+
+        created = CertificateModel.create_for_classes(
+            selected, user.id, title, semester, instructions, due_date,
+            event_id=event.id if event else None,
+            event_name=event.name if event else None,
+        )
+        flash(f'Created "{title}" for {len(selected)} '
+              f'{"class" if len(selected) == 1 else "classes"}.', 'success')
+        return finish([created])
+
+    if not context['can_broadcast']:
+        abort(403)
+
+    if not user.is_hod and event is None:
+        flash('Choose the activity you coordinate. Broad certificates are '
+              'created under an activity.', 'danger')
+        return redirect(url_for('faculty.certificates'))
+
+    event_id = event.id if event else None
+    event_name = event.name if event else None
+
+    if audience_type == AUDIENCE_SECTION:
+        section_code = (request.form.get('section_code') or '').strip()
+        if not section_code:
+            flash('Choose the timetable section.', 'danger')
+            return redirect(url_for('faculty.certificates'))
+        if CertificateModel.find_existing(
+                audience_type=AUDIENCE_SECTION, title=title,
+                semester=semester, section_code=section_code,
+                event_id=event_id) is not None:
+            flash('That certificate already exists for this section and '
+                  'semester.', 'info')
+            return redirect(url_for('faculty.certificates'))
+        created = CertificateModel.create_for_section(
+            section_code, user.id, title, semester, instructions, due_date,
+            event_id=event_id, event_name=event_name)
+        flash(f'Created "{title}" for section {section_code}.', 'success')
+        return finish([created])
+
+    if audience_type == AUDIENCE_DEPARTMENT:
+        department = (request.form.get('department')
+                      or user.department or 'CSE').strip()
+        if CertificateModel.find_existing(
+                audience_type=AUDIENCE_DEPARTMENT, title=title,
+                semester=semester, department=department,
+                event_id=event_id) is not None:
+            flash('That certificate already exists for this department and '
+                  'semester.', 'info')
+            return redirect(url_for('faculty.certificates'))
+        created = CertificateModel.create_for_department(
+            department, user.id, title, semester, instructions, due_date,
+            event_id=event_id, event_name=event_name)
+        flash(f'Created "{title}" for all {department} students.', 'success')
+        return finish([created])
+
+    upload = request.files.get('rolls_file')
+    try:
+        rolls = parse_roster(upload)
+    except RosterError as exc:
+        flash(str(exc), 'danger')
+        return redirect(url_for('faculty.certificates'))
+    if not rolls:
+        flash('The uploaded roll list is empty.', 'danger')
+        return redirect(url_for('faculty.certificates'))
+    if CertificateModel.find_existing(
+            audience_type=AUDIENCE_CUSTOM, title=title,
+            semester=semester, roll_numbers=rolls,
+            event_id=event_id) is not None:
+        flash('That certificate already exists for this roll list and '
+              'semester.', 'info')
+        return redirect(url_for('faculty.certificates'))
+    created = CertificateModel.create_for_custom(
+        rolls, user.id, title, semester, instructions, due_date,
+        event_id=event_id, event_name=event_name)
+    flash(f'Created "{title}" for {len(rolls)} uploaded roll numbers.',
+          'success')
+    return finish([created])
 
 
 @faculty_bp.route('/certificates/<int:requirement_id>')
@@ -1011,16 +1279,40 @@ def create_certificates():
 def certificate_detail(requirement_id: int):
     user = current_user()
     requirement = _owned_certificate(user, requirement_id)
-    rows = CertificateModel.roster(requirement)
+    all_rows = CertificateModel.roster(requirement)
 
-    requirement.group_members = len(rows)
-    requirement.submitted_count = sum(1 for row in rows if row.submitted)
+    requirement.group_members = len(all_rows)
+    requirement.submitted_count = sum(1 for row in all_rows if row.submitted)
+
+    query = (request.args.get('q') or '').strip().casefold()
+    rows = all_rows
+    if query:
+        rows = [
+            row for row in all_rows
+            if query in (row.roll_number or '').casefold()
+            or query in (row.student_name or '').casefold()
+            or query in (row.class_names or '').casefold()
+        ]
+
+    # A department round is over a thousand rows. The page shows a page at a
+    # time; the Excel export still carries everyone, because that is the file
+    # the department actually files.
+    page = max(1, request.args.get('page', type=int) or 1)
+    per_page = 100
+    total = len(rows)
+    start = (page - 1) * per_page
+    rows = rows[start:start + per_page]
 
     return render_template(
         'faculty/certificate_detail.html',
         user=user,
         requirement=requirement,
         rows=rows,
+        breakdown=CertificateModel.class_breakdown(requirement),
+        query=request.args.get('q') or '',
+        page=page,
+        pages=max(1, (total + per_page - 1) // per_page),
+        total_rows=total,
         semesters=SEMESTERS,
         today=date.today(),
     )
@@ -1030,7 +1322,7 @@ def certificate_detail(requirement_id: int):
 @permission_required('faculty.update_certificate')
 def update_certificate(requirement_id: int):
     user = current_user()
-    requirement = _owned_certificate(user, requirement_id)
+    requirement = _managed_certificate(user, requirement_id)
     back = url_for('faculty.certificate_detail',
                    requirement_id=requirement.id)
 
@@ -1065,7 +1357,7 @@ def update_certificate(requirement_id: int):
 @permission_required('faculty.delete_certificate')
 def delete_certificate(requirement_id: int):
     user = current_user()
-    requirement = _owned_certificate(user, requirement_id)
+    requirement = _managed_certificate(user, requirement_id)
 
     if CertificateModel.submission_count(requirement.id):
         flash('This certificate already has submissions, so it cannot be '
@@ -1083,30 +1375,16 @@ def delete_certificate(requirement_id: int):
 def export_certificates(requirement_id: int):
     user = current_user()
     requirement = _owned_certificate(user, requirement_id)
-    group = ClassModel.find_by_id(requirement.group_id)
-    proctor = UserModel.find_by_id(group.faculty_id) if group else None
 
-    # One sheet per proctor list and term: every certificate the list was asked
-    # for in that semester becomes a column, not a separate download.
-    term_requirements = [
-        row for row in CertificateModel.find_for_group(requirement.group_id)
-        if row.semester == requirement.semester
-        and (row.academic_year or '') == (requirement.academic_year or '')
-    ]
-    if not term_requirements:
-        term_requirements = [requirement]
-    term_requirements.sort(key=lambda row: (str(row.created_at or ''), row.id))
-
-    rosters = {
-        row.id: CertificateModel.roster(row) for row in term_requirements
-    }
-    workbook = build_certificate_workbook(
-        term_requirements, rosters, group=group, proctor=proctor,
-    )
+    # One sheet per class/list/audience and term: every certificate those
+    # students were asked for in that semester becomes a column, not a separate
+    # download. A combined class round is split class-wise.
+    units = _certificate_export_units(requirement)
+    workbook = build_certificate_units_workbook(units)
 
     safe_name = re.sub(r'[^a-z0-9]+', '-',
-                       (requirement.group_name or 'proctor-list').lower()).strip('-')
-    safe_name = safe_name or 'proctor-list'
+                       (requirement.group_label or 'certificates').lower()).strip('-')
+    safe_name = safe_name or 'certificates'
     safe_semester = re.sub(r'[^a-z0-9]+', '-',
                            (requirement.semester or 'semester').lower()).strip('-')
     filename = (f'{safe_name}-certificates-{safe_semester or "semester"}-'
@@ -1124,34 +1402,105 @@ def export_certificates(requirement_id: int):
 @permission_required('faculty.export_certificates')
 def export_all_certificates():
     user = current_user()
-    requirements = CertificateModel.find_for_faculty(user.id)
+    requirements = CertificateModel.find_for_faculty(
+        user.id, is_hod=user.is_hod, department=user.department)
     if not requirements:
         flash('Create a certificate before downloading the overall list.',
               'info')
         return redirect(url_for('faculty.certificates'))
 
-    groups = ClassModel.find_for_faculty(user.id, kind=KIND_PROCTOR)
-    requirements_by_group = {}
+    units = {}
     for requirement in requirements:
-        requirements_by_group.setdefault(requirement.group_id, []).append(
-            requirement)
+        term = (requirement.semester or '', requirement.academic_year or '')
+        if requirement.audience_type == AUDIENCE_CLASS:
+            # A combined round belongs on every selected class's sheet; the
+            # class-wise roster slice keeps the student from being counted twice
+            # on one sheet while still showing them in both classes.
+            for group_id in requirement.group_ids:
+                key = (AUDIENCE_CLASS, group_id, term)
+                units.setdefault(key, {
+                    'kind': AUDIENCE_CLASS, 'group_id': group_id,
+                    'requirements': [],
+                })['requirements'].append(requirement)
+        elif requirement.audience_type == AUDIENCE_PROCTOR:
+            key = (AUDIENCE_PROCTOR, requirement.group_id, term)
+            units.setdefault(key, {
+                'kind': AUDIENCE_PROCTOR,
+                'group_id': requirement.group_id,
+                'requirements': [],
+            })['requirements'].append(requirement)
+        else:
+            key = (requirement.audience_key, term)
+            units.setdefault(key, {
+                'kind': requirement.audience_type,
+                'requirement': requirement,
+                'requirements': [],
+            })['requirements'].append(requirement)
 
-    groups = [group for group in groups
-              if requirements_by_group.get(group.id)]
-    groups.sort(key=lambda group: ((group.name or '').casefold(), group.id))
+    workbook_units = []
+    for unit in units.values():
+        rows = unit['requirements']
+        rows.sort(key=lambda row: (str(row.created_at or ''), row.id))
+        if unit['kind'] == AUDIENCE_CLASS:
+            group = ClassModel.find_by_id(unit['group_id'])
+            if group is None:
+                continue
+            workbook_units.append({
+                'sheet_label': _group_label(group),
+                'audience_label': _group_label(group),
+                'detail_label': 'Class',
+                'organiser_label': 'Class teacher',
+                'group': group,
+                'organiser': UserModel.find_by_id(group.faculty_id),
+                'requirements': rows,
+                'rosters': {
+                    row.id: CertificateModel.roster_for_group(
+                        row, group.id)
+                    for row in rows
+                },
+                'extra_details': _event_details(rows),
+            })
+            continue
 
-    proctors = {}
-    for group in groups:
-        if group.faculty_id not in proctors:
-            proctors[group.faculty_id] = UserModel.find_by_id(group.faculty_id)
+        if unit['kind'] == AUDIENCE_PROCTOR:
+            group = ClassModel.find_by_id(unit['group_id'])
+            if group is None:
+                continue
+            workbook_units.append({
+                'sheet_label': _group_label(group),
+                'audience_label': _group_label(group),
+                'detail_label': 'Proctor list',
+                'organiser_label': 'Proctor',
+                'group': group,
+                'organiser': UserModel.find_by_id(group.faculty_id),
+                'requirements': rows,
+                'rosters': {
+                    row.id: CertificateModel.roster(row) for row in rows
+                },
+                'extra_details': _event_details(rows),
+            })
+            continue
 
-    rosters = {
-        requirement.id: CertificateModel.roster(requirement)
-        for requirement in requirements
-    }
-    workbook = build_overall_certificate_workbook(
-        groups, requirements_by_group, rosters, proctors,
-    )
+        reference = unit['requirement']
+        workbook_units.append({
+            'sheet_label': reference.audience_label,
+            'audience_label': reference.audience_label,
+            'detail_label': 'Audience',
+            'organiser_label': 'Organiser',
+            'group': None,
+            'organiser': UserModel.find_by_id(reference.faculty_id),
+            'requirements': rows,
+            'rosters': {
+                row.id: CertificateModel.roster(row) for row in rows
+            },
+            'extra_details': _event_details(rows),
+        })
+
+    workbook_units.sort(key=lambda unit: (
+        (unit['sheet_label'] or '').casefold(),
+        str(unit['requirements'][0].semester or '') if unit['requirements'] else '',
+    ))
+    workbook = build_certificate_units_workbook(workbook_units)
 
     filename = f'certificates-overall-{date.today():%Y%m%d}.xlsx'
     return send_file(

@@ -7,8 +7,9 @@
   <div>
     <h1 class="page-head__title">My Certificates</h1>
     <p class="page-head__sub">
-      Online-course certificates your proctor has asked for this semester.
-      Upload a PDF, JPG or PNG up to 5 MB.
+      Online-course certificates your proctor, class teacher, or activity
+      coordinator has asked for this semester. Upload a PDF, JPG or PNG up to
+      5 MB.
     </p>
   </div>
 </div>
@@ -37,8 +38,13 @@
 
       <div class="card-au__body">
         <dl class="definition mb-3">
-          <dt>Proctor list</dt>
-          <dd>{{ requirement.group_label }}</dd>
+          <dt>Audience</dt>
+          <dd>
+            {{ requirement.group_label }}
+            {% if requirement.event_name %}
+              <div class="form-text">{{ requirement.event_name }}</div>
+            {% endif %}
+          </dd>
           <dt>Semester</dt>
           <dd>{{ requirement.semester }}</dd>
           <dt>Due</dt>
@@ -80,9 +86,9 @@
             <i class="bi bi-lock"></i>
             {% if requirement.submission %}
               This round is closed. Your uploaded file is kept, but it can no
-              longer be replaced. Ask your proctor if it needs to change.
+              longer be replaced. Ask the organiser if it needs to change.
             {% else %}
-              This round is closed and no file was uploaded. Ask your proctor to
+              This round is closed and no file was uploaded. Ask the organiser to
               extend the deadline if you still need to submit.
             {% endif %}
           </p>
@@ -116,7 +122,7 @@
 {% else %}
 <div class="card-au">
   {{ empty_state('award', 'No certificates requested',
-                 'When your proctor creates a certificate round for your list, it will appear here with its deadline and an upload box.') }}
+                 'When a proctor, class teacher or activity coordinator creates a certificate round for your list, class or section, it will appear here with its deadline and an upload box.') }}
 </div>
 {% endif %}
 {% endblock %}
