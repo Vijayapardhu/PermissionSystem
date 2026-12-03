@@ -327,23 +327,19 @@ def _search_students(viewer, query: str) -> list:
     A lecturer sees every student; both roles share the same department view so
     a handover between lecturers still finds the record.
     """
-    from app.models.firestore import store
-
     needle = query.upper()
     students = []
-    for row in store.documents('users', role=UserRole.STUDENT.value,
-                               is_active=True):
-        roll = (row.get('roll_number') or '').upper()
-        name = (row.get('name') or '').upper()
+    for student in UserModel.get_students():
+        if not getattr(student, 'is_active', True):
+            continue
+        roll = (student.roll_number or '').upper()
+        name = (student.name or '').upper()
         if needle and needle not in roll and needle not in name:
             continue
-        students.append(row)
+        students.append(student)
 
-    # Exact roll first, then roll prefixes, then the rest by roll number. This
-    # was a CASE expression in SQL; it is spelled out here because Firestore
-    # cannot order by an expression.
-    def rank(row):
-        roll = (row.get('roll_number') or '').upper()
+    def rank(student):
+        roll = (student.roll_number or '').upper()
         if not needle:
             return (0, roll)
         if roll == needle:
@@ -355,15 +351,15 @@ def _search_students(viewer, query: str) -> list:
     students.sort(key=rank)
 
     output = []
-    for row in students[:40]:
-        roll = (row.get('roll_number') or '').upper()
-        record = PermissionModel.find_by_student(row['id'], limit=25)
+    for student in students[:40]:
+        roll = (student.roll_number or '').upper()
+        record = PermissionModel.find_by_student(student.id, limit=25)
         output.append({
-            'id': row['id'],
-            'name': row.get('name'),
+            'id': student.id,
+            'name': student.name,
             'roll_number': roll,
-            'email': row.get('email'),
-            'phone': row.get('phone'),
+            'email': student.email,
+            'phone': student.phone,
             'total': len(record),
             'approved': sum(1 for r in record if r.status == RequestStatus.APPROVED),
             'pending': sum(1 for r in record if r.status == RequestStatus.PENDING),
@@ -380,21 +376,16 @@ def _class_rolls_for(viewer, roll_number: str) -> list:
     attends, and listing it here as one put a row on the search results reading
     like a subject the student is enrolled in.
     """
-    from app.models.firestore import store
-
     if not roll_number:
         return []
-    class_ids = {row.get('class_id')
-                 for row in store.documents('class_members',
-                                            roll_number=roll_number)}
-    if not class_ids:
-        return []
-    return [
-        {'id': row['id'], 'name': row.get('name')}
-        for row in store.documents('class_groups', faculty_id=viewer.id)
-        if row['id'] in class_ids
-        and (row.get('kind') or KIND_CLASS) == KIND_CLASS
-    ]
+
+    roll = (roll_number or '').strip().upper()
+    results = []
+    for group in ClassModel.find_for_faculty(viewer.id, kind=KIND_CLASS):
+        members = MemberModel.find_by_class(group.id)
+        if any((m.roll_number or '').strip().upper() == roll for m in members):
+            results.append({'id': group.id, 'name': group.name})
+    return results
 
 
 @faculty_bp.route('/classes')
