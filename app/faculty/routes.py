@@ -894,7 +894,7 @@ def _managed_certificate(user, requirement_id: int):
     return requirement
 
 
-def _certificate_context(user):
+def _certificate_context(user, allow_broad=False):
     """Everything the create panel needs for this lecturer.
 
     Plain lecturers get their own classes and proctor lists. A coordinator also
@@ -906,11 +906,12 @@ def _certificate_context(user):
     proctor_groups = ClassModel.find_for_faculty(user.id, kind=KIND_PROCTOR)
 
     coordinated = []
-    broad = bool(user.is_hod)
-    if user.is_hod:
+    broad = False
+    if user.is_hod and allow_broad:
         from app.models.events import EventModel
         coordinated = EventModel.list_all()
-    else:
+        broad = True
+    elif allow_broad:
         from app.models.events import EventModel
         coordinated = EventModel.for_coordinator(user.id)
         broad = bool(coordinated)
@@ -1043,7 +1044,8 @@ def certificates_scoped():
 @permission_required('faculty.certificates')
 def certificates():
     user = current_user()
-    context = _certificate_context(user)
+    allow_broad = (scope == "activity")
+    context = _certificate_context(user, allow_broad=allow_broad)
     scope = (request.args.get('scope') or '').strip().lower()
     requirements = CertificateModel.find_for_faculty(
         user.id, is_hod=user.is_hod, department=user.department)
@@ -1089,7 +1091,8 @@ def certificates():
 @permission_required('faculty.create_certificates')
 def create_certificates():
     user = current_user()
-    context = _certificate_context(user)
+    allow_broad = (scope == "activity")
+    context = _certificate_context(user, allow_broad=allow_broad)
 
     title = (request.form.get('title') or '').strip()
     semester = (request.form.get('semester') or '').strip()
