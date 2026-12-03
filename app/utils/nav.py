@@ -24,6 +24,8 @@ LECTURER_NAV = [
     _item('faculty.classwork', 'bi-journal-check', 'Classwork', 'Teaching'),
     _item('faculty.certificates', 'bi-award', 'Certificates', 'Teaching',
           scope='teaching'),
+    _item('faculty.certificates', 'bi-award', 'Activity Certificates', 'Teaching',
+          scope='activity'),
 
     _item('faculty.proctor_students', 'bi-person-check', 'Proctor Students', 'Proctoring'),
     _item('faculty.certificates', 'bi-award', 'Certificates', 'Proctoring',
@@ -56,6 +58,7 @@ HOD_NAV = [
 
     _item('hod.classes', 'bi-people', 'Classes', 'Academic'),
     _item('hod.semester_rollover', 'bi-calendar2-week', 'Semester Rollover', 'Academic'),
+    _item('hod.activity_certificates', 'bi-award', 'Activity Certificates', 'Academic'),
     _item('hod.events', 'bi-trophy', 'Events', 'Academic'),
     _item('hod.print_report', 'bi-printer', 'Daily Report', 'Academic'),
 
