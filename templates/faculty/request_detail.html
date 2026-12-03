@@ -300,7 +300,7 @@
             <div class="form-text mt-2">
               {{ (proof.file_size / 1024) | round(1) }} KB &middot; {{ proof.file_type|upper }}
             </div>
-            <iframe src="{{ url_for('faculty.download_proof', proof_id=proof.id) }}"
+            <iframe src="{{ url_for('faculty.download_proof', proof_id=proof.id) }}#toolbar=0&navpanes=0&view=FitH"
                     class="proview mt-2"
                     title="Preview of {{ proof.original_filename }}"></iframe>
           </div>
