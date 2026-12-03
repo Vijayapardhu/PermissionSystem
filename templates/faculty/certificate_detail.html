@@ -22,7 +22,7 @@
   <div class="page-head__actions">
     <a href="{{ url_for('faculty.export_certificates', requirement_id=requirement.id) }}"
        class="btn btn-success btn-pill">
-      <i class="bi bi-file-earmark-excel"></i> Download Excel
+      <i class="bi bi-file-earmark-excel"></i> Download List Excel
     </a>
     <a href="{{ url_for('faculty.certificates') }}"
        class="btn btn-outline-secondary btn-pill">
@@ -117,8 +117,9 @@
   </div>
   <div class="table-foot">
     <span>
-      Missing students are the ones to follow up with. The Excel export carries
-      the same rows, with submitted in green and missing in red.
+      Missing students are the ones to follow up with. The Excel export lists
+      every student on the proctor list, with one column per certificate for
+      this semester. Submitted is green and missing is red.
     </span>
   </div>
   {% else %}

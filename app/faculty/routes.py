@@ -1071,13 +1071,33 @@ def delete_certificate(requirement_id: int):
 def export_certificates(requirement_id: int):
     user = current_user()
     requirement = _owned_certificate(user, requirement_id)
-    rows = CertificateModel.roster(requirement)
+    group = ClassModel.find_by_id(requirement.group_id)
+    proctor = UserModel.find_by_id(group.faculty_id) if group else None
 
-    workbook = build_certificate_workbook([requirement], {requirement.id: rows})
-    safe_title = re.sub(r'[^a-z0-9]+', '-',
-                        (requirement.title or '').lower()).strip('-')
-    safe_title = safe_title or 'certificate'
-    filename = (f'{safe_title}-{requirement.semester or "semester"}-'
+    # One sheet per proctor list and term: every certificate the list was asked
+    # for in that semester becomes a column, not a separate download.
+    term_requirements = [
+        row for row in CertificateModel.find_for_group(requirement.group_id)
+        if row.semester == requirement.semester
+        and (row.academic_year or '') == (requirement.academic_year or '')
+    ]
+    if not term_requirements:
+        term_requirements = [requirement]
+    term_requirements.sort(key=lambda row: (str(row.created_at or ''), row.id))
+
+    rosters = {
+        row.id: CertificateModel.roster(row) for row in term_requirements
+    }
+    workbook = build_certificate_workbook(
+        term_requirements, rosters, group=group, proctor=proctor,
+    )
+
+    safe_name = re.sub(r'[^a-z0-9]+', '-',
+                       (requirement.group_name or 'proctor-list').lower()).strip('-')
+    safe_name = safe_name or 'proctor-list'
+    safe_semester = re.sub(r'[^a-z0-9]+', '-',
+                           (requirement.semester or 'semester').lower()).strip('-')
+    filename = (f'{safe_name}-certificates-{safe_semester or "semester"}-'
                 f'{date.today():%Y%m%d}.xlsx')
 
     return send_file(

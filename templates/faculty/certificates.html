@@ -90,7 +90,8 @@
                 <a href="{{ url_for('faculty.certificate_detail', requirement_id=requirement.id) }}"
                    class="btn btn-sm btn-primary btn-pill">Open</a>
                 <a href="{{ url_for('faculty.export_certificates', requirement_id=requirement.id) }}"
-                   class="btn btn-sm btn-outline-success btn-pill" title="Download Excel">
+                   class="btn btn-sm btn-outline-success btn-pill"
+                   title="Download this proctor list as Excel">
                   <i class="bi bi-file-earmark-excel"></i>
                 </a>
               </td>
@@ -101,8 +102,10 @@
       </div>
       <div class="table-foot">
         <span>
-          Submitted is green and missing is red in the Excel export. Create the
-          same certificate on several lists at once by ticking more than one.
+          The Excel export lists every student on the proctor list, with one
+          column per certificate for that semester. Submitted is green and
+          missing is red. Create the same certificate on several lists at once
+          by ticking more than one.
         </span>
       </div>
       {% else %}

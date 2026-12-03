@@ -1,16 +1,14 @@
 """Excel export for certificate submissions.
 
-The workbook is the proctor's record of a submission round, so it carries
-three views of the same data:
+One sheet, one proctor list. The proctor reads the same roster the portal
+shows: every student, one column per certificate for that term, and a count of
+how many certificates each student has submitted. The header block carries the
+proctor's name and contact details plus the list strength, so the sheet can be
+filed or printed without opening the portal.
 
-- ``Summary``: one row per certificate with the counts.
-- ``Status``: every student on the list, one row per certificate, with the
-  submitted rows green and the missing rows red.
-- ``Matrix``: a PIN-by-certificate grid, for reading a whole batch at a glance.
-
-The colours are the requirement, not decoration: the college asked for
-submitted in green and not submitted in red, and a proctor reading the sheet
-should not have to parse a column of words to find the gaps.
+Submitted is green and missing is red, as the college asked. Times New Roman
+throughout keeps the printed sheet consistent with the department's other
+records.
 """
 
 from datetime import datetime
@@ -31,33 +29,93 @@ RED_FILL = PatternFill('solid', fgColor=RED)
 GREY_FILL = PatternFill('solid', fgColor=GREY)
 HEADER_FILL = PatternFill('solid', fgColor=HEADER_BLUE)
 
-HEADER_FONT = Font(bold=True, color='FFFFFF')
-TITLE_FONT = Font(bold=True, size=14, color=TITLE_BLUE)
-SUBTLE_FONT = Font(italic=True, color='666666')
-BOLD = Font(bold=True)
+FONT_NAME = 'Times New Roman'
+BASE_FONT = Font(name=FONT_NAME, size=11)
+BOLD = Font(name=FONT_NAME, size=11, bold=True)
+TITLE_FONT = Font(name=FONT_NAME, size=16, bold=True, color=TITLE_BLUE)
+LABEL_FONT = Font(name=FONT_NAME, size=11, bold=True, color=TITLE_BLUE)
+HEADER_FONT = Font(name=FONT_NAME, size=11, bold=True, color='FFFFFF')
 
-THIN = Side(style='thin', color='D9D9D9')
+THIN = Side(style='thin', color='BFBFBF')
 BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
 
+CENTER = Alignment(horizontal='center', vertical='center', wrap_text=True)
+LEFT = Alignment(horizontal='left', vertical='center')
 
-def build_certificate_workbook(requirements, rosters, generated_at=None) -> BytesIO:
-    """Build the workbook for one or more requirements.
 
-    ``rosters`` maps ``requirement.id`` to the list returned by
-    ``CertificateModel.roster``. Passing the rows in keeps this module free of
-    database access, which is also what makes the colour output testable
-    without a live store.
+def build_certificate_workbook(requirements, rosters, group=None, proctor=None,
+                               generated_at=None) -> BytesIO:
+    """Build one proctor-list workbook.
+
+    ``requirements`` are the certificate rounds for one list and term, in the
+    order their columns should appear. ``rosters`` maps ``requirement.id`` to
+    the rows returned by ``CertificateModel.roster``. Passing the rows in keeps
+    this module free of database access, which is what makes the colour and
+    layout output testable without a live store.
     """
     workbook = Workbook()
-    workbook.remove(workbook.active)
+    sheet = workbook.active
+    sheet.title = 'Certificates'
 
     generated_at = generated_at or datetime.now()
-    ordered = sorted(requirements, key=lambda r: (
-        (r.group_name or '').casefold(), (r.title or '').casefold()))
+    ordered = sorted(requirements, key=lambda r: (str(r.created_at or ''), r.id))
 
-    _summary_sheet(workbook, ordered, rosters, generated_at)
-    _status_sheet(workbook, ordered, rosters)
-    _matrix_sheet(workbook, ordered, rosters)
+    students = _student_rows(ordered, rosters)
+    ordered_rolls = sorted(students, key=lambda key: (
+        (students[key]['roll_number'] or '').casefold(), key))
+
+    last_column = 3 + len(ordered) + 1
+    _header_block(sheet, ordered, group, proctor, len(students), generated_at,
+                  last_column)
+
+    header_row = 10
+    headers = ['S.No', 'Roll Number', 'Name']
+    headers.extend(_certificate_labels(ordered))
+    headers.append('Total Submitted')
+    _table_header(sheet, header_row, headers)
+
+    row_number = header_row + 1
+    for index, key in enumerate(ordered_rolls, start=1):
+        student = students[key]
+        _table_cell(sheet, row_number, 1, index, CENTER)
+        _table_cell(sheet, row_number, 2, student['roll_number'], LEFT)
+        _table_cell(sheet, row_number, 3, student['name'], LEFT)
+
+        total = 0
+        for offset, requirement in enumerate(ordered, start=4):
+            submitted = student['statuses'].get(requirement.id)
+            if submitted is None:
+                cell = _table_cell(sheet, row_number, offset, '-', CENTER)
+                cell.fill = GREY_FILL
+            elif submitted:
+                total += 1
+                cell = _table_cell(sheet, row_number, offset, 'Submitted',
+                                   CENTER)
+                cell.fill = GREEN_FILL
+            else:
+                cell = _table_cell(sheet, row_number, offset, 'Missing', CENTER)
+                cell.fill = RED_FILL
+
+        total_cell = _table_cell(sheet, row_number, last_column, total, CENTER)
+        total_cell.font = BOLD
+        row_number += 1
+
+    if not ordered_rolls:
+        message = sheet.cell(row=header_row + 1, column=1,
+                             value='No students on this list.')
+        message.font = BASE_FONT
+
+    sheet.auto_filter.ref = (
+        f'A{header_row}:{get_column_letter(last_column)}'
+        f'{max(row_number - 1, header_row)}'
+    )
+    _widths(sheet, [7, 17, 34] + [24] * len(ordered) + [17])
+    sheet.row_dimensions[1].height = 30
+    sheet.row_dimensions[header_row].height = 34
+    sheet.page_setup.orientation = 'landscape'
+    sheet.sheet_properties.pageSetUpPr.fitToPage = True
+    sheet.page_setup.fitToWidth = 1
+    sheet.page_setup.fitToHeight = 0
 
     payload = BytesIO()
     workbook.save(payload)
@@ -65,199 +123,106 @@ def build_certificate_workbook(requirements, rosters, generated_at=None) -> Byte
     return payload
 
 
-def _summary_sheet(workbook, requirements, rosters, generated_at):
-    sheet = workbook.create_sheet('Summary')
-    sheet.sheet_properties.tabColor = '1F4E78'
+def _student_rows(requirements, rosters):
+    """One entry per student, with every certificate's status attached."""
+    students = {}
+    for requirement in requirements:
+        for row in rosters.get(requirement.id, []):
+            key = row.roll_number or f'id:{row.student_id}'
+            entry = students.setdefault(key, {
+                'roll_number': row.roll_number or '',
+                'name': row.student_name or 'Not provisioned',
+                'statuses': {},
+            })
+            entry['statuses'][requirement.id] = row.submitted
+    return students
 
-    last_column = 8
+
+def _certificate_labels(requirements):
+    """Certificate names, with the term added only when names collide."""
+    seen = {}
+    for requirement in requirements:
+        title = (requirement.title or 'Certificate').strip()
+        seen[title.casefold()] = seen.get(title.casefold(), 0) + 1
+
+    labels = []
+    for requirement in requirements:
+        title = (requirement.title or 'Certificate').strip()
+        if seen.get(title.casefold(), 0) > 1 and requirement.semester:
+            title = f'{title} ({requirement.semester})'
+        labels.append(title)
+    return labels
+
+
+def _header_block(sheet, requirements, group, proctor, strength, generated_at,
+                  last_column):
     sheet.merge_cells(start_row=1, start_column=1,
                       end_row=1, end_column=last_column)
     title = sheet.cell(row=1, column=1,
-                       value='Certificate submission summary')
+                       value='Certificate Submission Report')
     title.font = TITLE_FONT
+    title.alignment = Alignment(horizontal='left', vertical='center')
 
-    sheet.merge_cells(start_row=2, start_column=1,
-                      end_row=2, end_column=last_column)
-    subtitle = sheet.cell(
-        row=2, column=1,
+    list_label = ''
+    if group is not None:
+        list_label = group.name or ''
+        if group.section_code:
+            list_label = f'{list_label} - {group.section_code}'
+    elif requirements:
+        list_label = requirements[0].group_label
+
+    contact = ''
+    if proctor is not None:
+        contact = ' / '.join(value for value in (
+            (proctor.email or '').strip(),
+            (proctor.phone or '').strip(),
+        ) if value)
+
+    semesters = sorted({r.semester for r in requirements if r.semester})
+    years = sorted({r.academic_year for r in requirements if r.academic_year})
+
+    details = [
+        ('Proctor', (proctor.name if proctor is not None else '') or '-'),
+        ('Proctor contact', contact or '-'),
+        ('Proctor list', list_label or '-'),
+        ('Strength', strength),
+        ('Semester', ', '.join(semesters) or '-'),
+    ]
+    if years:
+        details.append(('Academic year', ', '.join(years)))
+
+    row_number = 3
+    for label, value in details:
+        sheet.cell(row=row_number, column=1, value=label).font = LABEL_FONT
+        sheet.merge_cells(start_row=row_number, start_column=2,
+                          end_row=row_number, end_column=last_column)
+        cell = sheet.cell(row=row_number, column=2, value=value)
+        cell.font = BASE_FONT
+        cell.alignment = LEFT
+        row_number += 1
+
+    generated = sheet.cell(
+        row=row_number, column=1,
         value=f'Generated {generated_at.strftime("%d %b %Y, %I:%M %p")}')
-    subtitle.font = SUBTLE_FONT
+    generated.font = Font(name=FONT_NAME, size=9, italic=True,
+                          color='666666')
 
-    headers = ['Proctor list', 'Certificate', 'Semester', 'Academic year',
-               'Due date', 'Students', 'Submitted', 'Missing']
+
+def _table_header(sheet, row_number, headers):
     for column, heading in enumerate(headers, start=1):
-        _header_cell(sheet.cell(row=4, column=column, value=heading))
-
-    row_number = 5
-    total_students = total_submitted = total_missing = 0
-    for requirement in requirements:
-        rows = rosters.get(requirement.id, [])
-        submitted = sum(1 for row in rows if row.submitted)
-        missing = len(rows) - submitted
-        total_students += len(rows)
-        total_submitted += submitted
-        total_missing += missing
-
-        values = [
-            requirement.group_label,
-            requirement.title,
-            requirement.semester,
-            requirement.academic_year or '—',
-            requirement.due_label,
-            len(rows),
-            submitted,
-            missing,
-        ]
-        for column, value in enumerate(values, start=1):
-            cell = sheet.cell(row=row_number, column=column, value=value)
-            cell.border = BORDER
-            if column == 8 and missing:
-                cell.fill = RED_FILL
-            elif column == 7 and submitted:
-                cell.fill = GREEN_FILL
-        row_number += 1
-
-    if not requirements:
-        message = sheet.cell(row=5, column=1,
-                             value='No certificates on this export.')
-        message.font = SUBTLE_FONT
-
-    total_row = row_number + (0 if requirements else 1)
-    sheet.cell(row=total_row, column=1, value='Total').font = BOLD
-    for column, value in ((6, total_students), (7, total_submitted),
-                          (8, total_missing)):
-        cell = sheet.cell(row=total_row, column=column, value=value)
-        cell.font = BOLD
+        cell = sheet.cell(row=row_number, column=column, value=heading)
+        cell.font = HEADER_FONT
+        cell.fill = HEADER_FILL
         cell.border = BORDER
-
-    _legend(sheet, total_row + 2)
-    _widths(sheet, [30, 34, 12, 14, 16, 11, 12, 11])
-    sheet.freeze_panes = 'A5'
+        cell.alignment = CENTER
 
 
-def _status_sheet(workbook, requirements, rosters):
-    sheet = workbook.create_sheet('Status')
-    sheet.sheet_properties.tabColor = '70AD47'
-
-    headers = ['PIN', 'Student', 'Certificate', 'Semester', 'Status',
-               'Uploaded at', 'File']
-    for column, heading in enumerate(headers, start=1):
-        _header_cell(sheet.cell(row=1, column=column, value=heading))
-
-    row_number = 2
-    for requirement in requirements:
-        for student in rosters.get(requirement.id, []):
-            values = [
-                student.roll_number,
-                student.student_name,
-                requirement.title,
-                requirement.semester,
-                student.status_label,
-                student.uploaded_label,
-                student.filename,
-            ]
-            fill = GREEN_FILL if student.submitted else RED_FILL
-            for column, value in enumerate(values, start=1):
-                cell = sheet.cell(row=row_number, column=column, value=value)
-                cell.fill = fill
-                cell.border = BORDER
-                cell.alignment = Alignment(vertical='center')
-            sheet.cell(row=row_number, column=5).font = BOLD
-            row_number += 1
-
-    if row_number == 2:
-        sheet.cell(row=2, column=1, value='No students on these lists.').font = \
-            SUBTLE_FONT
-
-    sheet.auto_filter.ref = f'A1:G{max(row_number - 1, 1)}'
-    sheet.freeze_panes = 'A2'
-    _legend(sheet, row_number + 1)
-    _widths(sheet, [16, 30, 32, 11, 13, 22, 34])
-
-
-def _matrix_sheet(workbook, requirements, rosters):
-    sheet = workbook.create_sheet('Matrix')
-    sheet.sheet_properties.tabColor = 'FFC000'
-
-    _header_cell(sheet.cell(row=1, column=1, value='PIN'))
-    _header_cell(sheet.cell(row=1, column=2, value='Student'))
-
-    for index, requirement in enumerate(requirements, start=3):
-        label = requirement.title
-        if requirement.semester:
-            label = f'{label}\n{requirement.semester}'
-        _header_cell(sheet.cell(row=1, column=index, value=label))
-        sheet.cell(row=1, column=index).alignment = Alignment(
-            horizontal='center', vertical='center', wrap_text=True)
-
-    # One row per student across every list on the export. A student who is on
-    # two selected lists appears once, with a cell for each certificate.
-    students = {}
-    for requirement in requirements:
-        for student in rosters.get(requirement.id, []):
-            key = student.roll_number or f'id:{student.student_id}'
-            entry = students.setdefault(key, {
-                'name': student.student_name,
-                'statuses': {},
-            })
-            entry['statuses'][requirement.id] = student.submitted
-
-    row_number = 2
-    for roll_number in sorted(students, key=lambda value: value.casefold()):
-        entry = students[roll_number]
-        roll_cell = sheet.cell(row=row_number, column=1, value=roll_number)
-        roll_cell.border = BORDER
-        name_cell = sheet.cell(row=row_number, column=2, value=entry['name'])
-        name_cell.border = BORDER
-
-        for index, requirement in enumerate(requirements, start=3):
-            submitted = entry['statuses'].get(requirement.id)
-            cell = sheet.cell(row=row_number, column=index)
-            cell.border = BORDER
-            cell.alignment = Alignment(horizontal='center', vertical='center')
-            if submitted is None:
-                cell.value = '—'
-                cell.fill = GREY_FILL
-            elif submitted:
-                cell.value = 'Submitted'
-                cell.fill = GREEN_FILL
-            else:
-                cell.value = 'Missing'
-                cell.fill = RED_FILL
-        row_number += 1
-
-    if row_number == 2:
-        sheet.cell(row=2, column=1,
-                   value='No students on these lists.').font = SUBTLE_FONT
-
-    sheet.auto_filter.ref = (
-        f'A1:{get_column_letter(max(len(requirements) + 2, 3))}'
-        f'{max(row_number - 1, 1)}'
-    )
-    sheet.freeze_panes = 'C2'
-    _legend(sheet, row_number + 1)
-    _widths(sheet, [16, 30] + [22] * max(len(requirements), 1))
-    sheet.row_dimensions[1].height = 34
-
-
-def _header_cell(cell):
-    cell.font = HEADER_FONT
-    cell.fill = HEADER_FILL
+def _table_cell(sheet, row_number, column, value, alignment):
+    cell = sheet.cell(row=row_number, column=column, value=value)
+    cell.font = BASE_FONT
     cell.border = BORDER
-    cell.alignment = Alignment(vertical='center', wrap_text=True)
-
-
-def _legend(sheet, row_number):
-    sheet.cell(row=row_number, column=1, value='Legend').font = BOLD
-    submitted = sheet.cell(row=row_number + 1, column=1, value='Submitted')
-    submitted.fill = GREEN_FILL
-    submitted.border = BORDER
-    missing = sheet.cell(row=row_number + 2, column=1, value='Missing')
-    missing.fill = RED_FILL
-    missing.border = BORDER
-    grey = sheet.cell(row=row_number + 3, column=1, value='Not on this list')
-    grey.fill = GREY_FILL
-    grey.border = BORDER
+    cell.alignment = alignment
+    return cell
 
 
 def _widths(sheet, widths):

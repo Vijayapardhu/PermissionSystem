@@ -57,7 +57,6 @@ from app.models.classes import (  # noqa: E402
     ClassModel, MemberModel, KIND_PROCTOR,
 )
 from app.models.user import UserModel  # noqa: E402
-from app.utils.certificate_export import build_certificate_workbook  # noqa: E402
 from app.utils.files import UploadError  # noqa: E402
 
 app = create_app()
@@ -318,6 +317,10 @@ check('  -> shows the missing student', 'CERT002' in body)
 check('  -> counts one submitted and one missing',
       '1 of 2 submitted' in body, 'count line missing')
 
+extra = CertificateModel.create_for_groups(
+    [group_a], faculty.id, f'Cloud Certificate {suffix}',
+    req_a.semester, due_date=req_a.due_date)[0]
+
 response = faculty_client.get(f'/faculty/certificates/{req_a.id}/export')
 check('Excel export downloads', response.status_code == 200,
       f'got {response.status_code}')
@@ -326,46 +329,58 @@ check('  -> as an xlsx attachment',
       response.headers.get('Content-Type', ''))
 
 workbook = load_workbook(io.BytesIO(response.data))
-check('  -> workbook has Summary, Status and Matrix',
-      workbook.sheetnames == ['Summary', 'Status', 'Matrix'],
+check('  -> workbook is one proctor-list sheet',
+      workbook.sheetnames == ['Certificates'],
       workbook.sheetnames)
 
-status_sheet = workbook['Status']
-row_by_pin = {}
-for row in status_sheet.iter_rows(min_row=2, values_only=False):
-    if row[0].value:
-        row_by_pin[row[0].value] = row
-green = row_by_pin.get('CERT001')
-red = row_by_pin.get('CERT002')
-check('  -> submitted row is green',
-      green is not None and green[0].fill.fgColor.rgb.endswith('C6EFCE'),
-      green[0].fill.fgColor.rgb if green else 'missing row')
-check('  -> missing row is red',
-      red is not None and red[0].fill.fgColor.rgb.endswith('FFC7CE'),
-      red[0].fill.fgColor.rgb if red else 'missing row')
+sheet = workbook['Certificates']
+info = {
+    sheet.cell(row=row, column=1).value: sheet.cell(row=row, column=2).value
+    for row in range(3, 9)
+}
+check('  -> names the proctor', info.get('Proctor') == faculty.name,
+      info.get('Proctor'))
+check('  -> carries the proctor contact',
+      info.get('Proctor contact') == faculty.email,
+      info.get('Proctor contact'))
+check('  -> names the proctor list',
+      info.get('Proctor list') == f'{group_a.name} - {group_a.section_code}',
+      info.get('Proctor list'))
+check('  -> shows the list strength', info.get('Strength') == 2,
+      info.get('Strength'))
+check('  -> shows the semester', info.get('Semester') == req_a.semester,
+      info.get('Semester'))
 
-# Build both lists into one workbook to prove the matrix distinguishes "not on
-# this list" from "missing".
-roster_a = CertificateModel.roster(CertificateModel.find_by_id(req_a.id))
-roster_b = CertificateModel.roster(CertificateModel.find_by_id(req_b.id))
-combined = load_workbook(build_certificate_workbook(
-    [req_a, req_b], {req_a.id: roster_a, req_b.id: roster_b}))
-matrix = combined['Matrix']
-matrix_row = None
-for row in matrix.iter_rows(min_row=2, values_only=False):
-    if row[0].value == 'CERT003':
-        matrix_row = row
-        break
-check('  -> matrix has a row for a student on only one list',
-      matrix_row is not None)
-if matrix_row is not None:
-    # Columns sort by group name, so A is column 3 and B is column 4.
-    check('  -> student absent from list A is grey, not red',
-          matrix_row[2].fill.fgColor.rgb.endswith('E7E6E6'),
-          matrix_row[2].fill.fgColor.rgb)
-    check('  -> student missing from list B is red',
-          matrix_row[3].fill.fgColor.rgb.endswith('FFC7CE'),
-          matrix_row[3].fill.fgColor.rgb)
+headers = [sheet.cell(row=10, column=column).value for column in range(1, 7)]
+check('  -> header is S.No, roll, name, certificates, total',
+      headers == ['S.No', 'Roll Number', 'Name', title,
+                  extra.title, 'Total Submitted'],
+      headers)
+
+check('  -> students are sorted by roll number',
+      sheet['B11'].value == 'CERT001' and sheet['B12'].value == 'CERT002',
+      (sheet['B11'].value, sheet['B12'].value))
+check('  -> submitted cell is green',
+      sheet['D11'].fill.fgColor.rgb.endswith('C6EFCE'),
+      sheet['D11'].fill.fgColor.rgb)
+check('  -> missing cell is red',
+      sheet['D12'].fill.fgColor.rgb.endswith('FFC7CE'),
+      sheet['D12'].fill.fgColor.rgb)
+check('  -> second certificate is a missing column',
+      sheet['E11'].value == 'Missing'
+      and sheet['E11'].fill.fgColor.rgb.endswith('FFC7CE'),
+      (sheet['E11'].value, sheet['E11'].fill.fgColor.rgb))
+check('  -> total submitted counts each student',
+      sheet['F11'].value == 1 and sheet['F12'].value == 0,
+      (sheet['F11'].value, sheet['F12'].value))
+check('  -> table uses Times New Roman',
+      sheet['D10'].font.name == 'Times New Roman'
+      and sheet['D11'].font.name == 'Times New Roman'
+      and sheet['B11'].font.name == 'Times New Roman',
+      (sheet['D10'].font.name, sheet['D11'].font.name,
+       sheet['B11'].font.name))
+
+CertificateModel.delete(extra.id)
 
 print()
 print('=' * 70)
