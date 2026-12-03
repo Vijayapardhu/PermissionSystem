@@ -2338,6 +2338,7 @@ def download_proof(proof_id: int):
     # overwritten here rather than cleared, because setdefault in the
     # after_request hook has already put DENY on this response.
     response.headers['X-Frame-Options'] = 'SAMEORIGIN'
+    response.headers['Content-Security-Policy'] = "frame-ancestors 'self';"
     return response
 
 
