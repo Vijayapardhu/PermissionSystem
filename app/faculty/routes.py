@@ -1037,8 +1037,15 @@ def _group_label(group):
 def certificates():
     user = current_user()
     context = _certificate_context(user)
+    scope = (request.args.get('scope') or '').strip().lower()
     requirements = CertificateModel.find_for_faculty(
         user.id, is_hod=user.is_hod, department=user.department)
+    if scope == 'teaching':
+        requirements = [r for r in requirements
+                        if r.audience_type != 'PROCTOR']
+    elif scope == 'proctoring':
+        requirements = [r for r in requirements
+                        if r.audience_type == 'PROCTOR']
 
     # A list can carry several certificates, so counting each round's roster
     # would count the same students again. The page's "Students" tile keeps the

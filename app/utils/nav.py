@@ -6,8 +6,9 @@ whether it is the current page.
 """
 
 
-def _item(endpoint, icon, label, section=None):
-    return {'endpoint': endpoint, 'icon': icon, 'label': label, 'section': section}
+def _item(endpoint, icon, label, section=None, **args):
+    return {'endpoint': endpoint, 'icon': icon, 'label': label,
+            'section': section, 'args': args}
 
 
 LECTURER_NAV = [
@@ -21,9 +22,12 @@ LECTURER_NAV = [
 
     _item('faculty.classes', 'bi-people', 'My Classes', 'Teaching'),
     _item('faculty.classwork', 'bi-journal-check', 'Classwork', 'Teaching'),
+    _item('faculty.certificates', 'bi-award', 'Certificates', 'Teaching',
+          scope='teaching'),
 
     _item('faculty.proctor_students', 'bi-person-check', 'Proctor Students', 'Proctoring'),
-    _item('faculty.certificates', 'bi-award', 'Certificates', 'Teaching'),
+    _item('faculty.certificates', 'bi-award', 'Certificates', 'Proctoring',
+          scope='proctoring'),
 
     # Leave and the substitutions it creates. "My Leave" is where an applicant
     # works, and the inbox is where they answer, so both sit under one heading --
