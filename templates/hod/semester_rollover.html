@@ -1,0 +1,63 @@
+{% extends 'base.html' %}
+{% block title %}Semester Rollover &middot; {{ APP_NAME }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-head__title">Start New Semester</h1>
+    <p class="page-head__sub">Upload the timetable export to preview classes, faculty, and students before applying.</p>
+  </div>
+</div>
+
+{% if error %}
+<div class="alert alert-danger">{{ error }}</div>
+{% endif %}
+
+<div class="card-au mb-3">
+  <div class="card-au__body">
+    <form method="post" enctype="multipart/form-data">
+      {{ csrf_field() }}
+      <div class="row g-3">
+        <div class="col-md-3">
+          <label class="form-label">Academic year</label>
+          <input class="form-control" name="academic_year" placeholder="2026-27" required>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label">Semester</label>
+          <select class="form-select" name="semester" required>
+            {% for s in semesters %}
+            <option value="{{ s }}">{{ s }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label">Timetable file</label>
+          <input type="file" class="form-control" name="timetable_file" accept=".xls,.html,.csv" required>
+        </div>
+      </div>
+      <div class="mt-3">
+        <button class="btn btn-primary btn-pill" type="submit">
+          <i class="bi bi-upload"></i> Preview import
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% if preview %}
+<div class="card-au">
+  <div class="card-au__head">
+    <h2 class="card-au__title">Preview: {{ preview.academic_year }} {{ preview.semester }}</h2>
+  </div>
+  <div class="card-au__body">
+    <ul class="mb-3">
+      <li>Rows parsed: {{ preview.rows }}</li>
+      <li>Sections: {{ preview.sections }}</li>
+      <li>Classes: {{ preview.classes }}</li>
+      <li>Faculty: {{ preview.faculty }}</li>
+      <li>Students: {{ preview.students }}</li>
+    </ul>
+    <p class="text-muted small mb-0">Apply step is not enabled yet. This is a dry-run preview.</p>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

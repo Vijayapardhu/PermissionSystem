@@ -1,0 +1,356 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import roll, stat, csrf_field, empty_state with context %}
+{% block title %}{{ requirement.title }} &middot; {{ APP_NAME }}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb" class="no-print mb-3">
+  <ol class="breadcrumb small mb-0">
+    <li class="breadcrumb-item"><a href="{{ url_for('faculty.certificates') }}">Certificates</a></li>
+    <li class="breadcrumb-item active">{{ requirement.title }}</li>
+  </ol>
+</nav>
+
+<div class="page-head">
+  <div>
+    <h1 class="page-head__title">{{ requirement.title }}</h1>
+    <p class="page-head__sub">
+      {{ requirement.group_label }}
+      &middot; {{ requirement.semester_label }}
+      {% if requirement.academic_year %} &middot; {{ requirement.academic_year }}{% endif %}
+      {% if requirement.event_name %} &middot; {{ requirement.event_name }}{% endif %}
+    </p>
+  </div>
+  <div class="page-head__actions">
+    <button type="button" class="btn btn-outline-primary btn-pill"
+            data-bs-toggle="modal" data-bs-target="#editCertificateModal">
+      <i class="bi bi-pencil"></i> Edit
+    </button>
+    <a href="{{ url_for('faculty.export_certificates', requirement_id=requirement.id) }}"
+       class="btn btn-success btn-pill">
+      <i class="bi bi-file-earmark-excel"></i> Download List Excel
+    </a>
+    <button type="button" class="btn btn-outline-danger btn-pill"
+            data-bs-toggle="modal" data-bs-target="#deleteCertificateModal">
+      <i class="bi bi-trash"></i> Delete
+    </button>
+    <a href="{{ url_for('faculty.certificates') }}"
+       class="btn btn-outline-secondary btn-pill">
+      <i class="bi bi-arrow-left"></i> All Certificates
+    </a>
+  </div>
+</div>
+
+<div class="stat-grid">
+  {{ stat('On List', requirement.group_members, 'people', 'primary') }}
+  {{ stat('Submitted', requirement.submitted_count, 'check-circle', 'success') }}
+  {{ stat('Missing', requirement.missing_count, 'exclamation-circle', 'danger') }}
+  {{ stat('Due', requirement.due_label, 'calendar-event',
+          'warning' if requirement.is_closed else 'info') }}
+</div>
+
+{% if requirement.instructions %}
+<div class="alert alert-light border">
+  <i class="bi bi-info-circle"></i> {{ requirement.instructions }}
+</div>
+{% endif %}
+
+{% if breakdown and breakdown|length > 1 %}
+<div class="card-au mb-3">
+  <div class="card-au__head">
+    <h2 class="card-au__title"><i class="bi bi-diagram-3"></i> Class-wise Breakdown</h2>
+    <span class="form-text">
+      One round, {{ requirement.class_count }} classes, one upload per student
+    </span>
+  </div>
+  <div class="au-table-wrap">
+    <table class="table-au">
+      <thead>
+        <tr>
+          <th>Class</th>
+          <th>Class teacher</th>
+          <th class="table-au__num">Strength</th>
+          <th class="table-au__num">Submitted</th>
+          <th class="table-au__num">Missing</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in breakdown %}
+        <tr>
+          <td class="table-au__strong">
+            {{ item.group.name }}
+            {% if item.group.section_code %}
+              <div class="form-text">{{ item.group.section_code }}</div>
+            {% endif %}
+          </td>
+          <td class="small text-muted">
+            {{ item.teacher_name or '-' }}
+          </td>
+          <td class="table-au__num">{{ item.members }}</td>
+          <td class="table-au__num">
+            <span class="badge-au badge-au--approved">{{ item.submitted }}</span>
+          </td>
+          <td class="table-au__num">
+            {% if item.missing %}
+              <span class="badge-au badge-au--rejected">{{ item.missing }}</span>
+            {% else %}
+              <span class="badge-au badge-au--approved">0</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+{% if requirement.is_closed %}
+<div class="alert alert-warning">
+  <i class="bi bi-lock"></i>
+  The deadline has passed. Students cannot upload or replace their file until
+  you move the due date forward.
+</div>
+{% endif %}
+
+<div class="card-au mb-3">
+  <div class="card-au__head">
+    <h2 class="card-au__title"><i class="bi bi-list-check"></i> Submission Status</h2>
+    <span class="form-text">
+      {{ requirement.submitted_count }} of {{ requirement.group_members }} submitted
+      {% if query %} &middot; {{ total_rows }} match{{ '' if total_rows == 1 else 'es' }}{% endif %}
+    </span>
+  </div>
+
+  <div class="card-au__body pb-0">
+    <form method="get" class="row g-2 align-items-center">
+      <div class="col">
+        <label class="visually-hidden" for="certificate-search">Search</label>
+        <input class="form-control" id="certificate-search" name="q"
+               value="{{ query }}" placeholder="Search roll number, name or class">
+      </div>
+      <div class="col-auto">
+        <button type="submit" class="btn btn-outline-primary btn-pill">
+          <i class="bi bi-search"></i> Search
+        </button>
+        {% if query %}
+        <a href="{{ url_for('faculty.certificate_detail', requirement_id=requirement.id) }}"
+           class="btn btn-outline-secondary btn-pill">Clear</a>
+        {% endif %}
+      </div>
+    </form>
+  </div>
+
+  {% if rows %}
+  {% set show_class = (requirement.audience_type == 'CLASS' and requirement.class_count > 1) or requirement.audience_type == 'SECTION' %}
+  {% set start_index = (page - 1) * 100 %}
+  <div class="au-table-wrap">
+    <table class="table-au">
+      <thead>
+        <tr>
+          <th class="table-au__idx">#</th>
+          <th>PIN</th>
+          <th>Student</th>
+          {% if show_class %}<th>Class</th>{% endif %}
+          <th>Status</th>
+          <th>Uploaded</th>
+          <th>File</th>
+          <th class="table-au__actions"></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          <td class="table-au__idx">{{ start_index + loop.index }}</td>
+          <td>{{ roll(row.roll_number) }}</td>
+          <td class="text-nowrap">{{ row.student_name }}</td>
+          {% if show_class %}
+          <td class="small text-muted">{{ row.class_label }}</td>
+          {% endif %}
+          <td>
+            {% if row.submitted %}
+              <span class="badge-au badge-au--approved">
+                <i class="bi bi-check-circle"></i> Submitted
+              </span>
+            {% else %}
+              <span class="badge-au badge-au--rejected">
+                <i class="bi bi-x-circle"></i> Missing
+              </span>
+            {% endif %}
+          </td>
+          <td class="small text-muted text-nowrap">{{ row.uploaded_label }}</td>
+          <td class="small">
+            {% if row.submission %}
+              {{ row.filename }}
+              <div class="form-text">{{ row.submission.size_label }}</div>
+            {% else %}
+              <span class="text-muted">—</span>
+            {% endif %}
+          </td>
+          <td class="table-au__actions">
+            {% if row.submission %}
+            <a href="{{ url_for('faculty.download_certificate', submission_id=row.submission.id) }}"
+               class="btn btn-sm btn-outline-primary btn-pill"
+               target="_blank" rel="noopener">
+              <i class="bi bi-eye"></i> View
+            </a>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if pages > 1 %}
+  <nav class="p-3" aria-label="Submission pages">
+    <ul class="pagination pagination-sm mb-0 flex-wrap">
+      {% for page_number in range(1, pages + 1) %}
+      <li class="page-item {{ 'active' if page_number == page }}">
+        <a class="page-link"
+           href="{{ url_for('faculty.certificate_detail', requirement_id=requirement.id, q=query, page=page_number) }}">
+          {{ page_number }}
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+  </nav>
+  {% endif %}
+  <div class="table-foot">
+    <span>
+      Missing students are the ones to follow up with. The Excel export lists
+      every student in the audience, with one column per certificate for this
+      semester. Submitted is green and missing is red.
+    </span>
+  </div>
+  {% else %}
+    {% if query %}
+      {{ empty_state('search', 'No matching students',
+                     'Try a different roll number, name or class.') }}
+    {% else %}
+      {{ empty_state('people', 'This audience is empty',
+                     'Add students to the class or list before asking them to upload a certificate.') }}
+    {% endif %}
+  {% endif %}
+</div>
+
+<div class="modal fade" id="editCertificateModal" tabindex="-1"
+     aria-labelledby="editCertificateModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <form method="post"
+            action="{{ url_for('faculty.update_certificate', requirement_id=requirement.id) }}">
+        {{ csrf_field() }}
+        <div class="modal-header">
+          <div>
+            <h2 class="modal-title fs-5" id="editCertificateModalLabel">
+              Edit certificate
+            </h2>
+            <div class="form-text">
+              {{ requirement.group_label }} &middot; {{ requirement.semester_label }}
+            </div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"
+                  aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-3">
+            <label for="edit-title" class="form-label">Certificate name</label>
+            <input class="form-control" id="edit-title" name="title" required
+                   minlength="3" maxlength="120" value="{{ requirement.title }}">
+          </div>
+          <div class="row g-2 mb-3">
+            <div class="col-6">
+              <label for="edit-semester" class="form-label">Semester</label>
+              <select class="form-select" id="edit-semester" name="semester"
+                      required>
+                {% for semester in semesters %}
+                <option value="{{ semester }}"
+                        {{ 'selected' if semester == requirement.semester }}>
+                  {{ semester }}
+                </option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-6">
+              <label for="edit-due-date" class="form-label">Due date</label>
+              <input type="date" class="form-control" id="edit-due-date"
+                     name="due_date"
+                     value="{{ requirement.due_date.strftime('%Y-%m-%d') if requirement.due_date else '' }}">
+            </div>
+          </div>
+          <div class="mb-0">
+            <label for="edit-instructions" class="form-label">Instructions</label>
+            <textarea class="form-control" id="edit-instructions"
+                      name="instructions" rows="3"
+                      maxlength="2000">{{ requirement.instructions or '' }}</textarea>
+            <div class="form-text">
+              Clearing the due date keeps the certificate open indefinitely.
+              Moving it forward reopens a closed round.
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary btn-pill"
+                  data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-primary btn-pill">
+            <i class="bi bi-check-lg"></i> Save changes
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="deleteCertificateModal" tabindex="-1"
+     aria-labelledby="deleteCertificateModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      {% if requirement.submitted_count %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="deleteCertificateModalLabel">
+          Delete certificate
+        </h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"
+                aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p class="mb-0">
+          This certificate already has {{ requirement.submitted_count }}
+          submission{{ '' if requirement.submitted_count == 1 else 's' }}, so it
+          is kept as the record for this semester. Delete is only available
+          before the first upload.
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary btn-pill"
+                data-bs-dismiss="modal">Close</button>
+      </div>
+      {% else %}
+      <form method="post"
+            action="{{ url_for('faculty.delete_certificate', requirement_id=requirement.id) }}">
+        {{ csrf_field() }}
+        <div class="modal-header">
+          <h2 class="modal-title fs-5" id="deleteCertificateModalLabel">
+            Delete certificate
+          </h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"
+                  aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <p class="mb-0">
+            Removes the certificate from every student's page. Nothing has been
+            uploaded yet, so no files are lost.
+          </p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary btn-pill"
+                  data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-danger btn-pill">
+            <i class="bi bi-trash"></i> Delete certificate
+          </button>
+        </div>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

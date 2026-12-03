@@ -25,7 +25,7 @@
     {% set ns = namespace(targets=[]) %}
     {% for _section, _entries in nav_sections %}
       {% for _entry in _entries %}
-        {% set _ = ns.targets.append(url_for(_entry.endpoint)) %}
+        {% set _ = ns.targets.append(url_for(_entry.endpoint, **_entry.args)) %}
       {% endfor %}
     {% endfor %}
 
@@ -35,7 +35,7 @@
       {% endif %}
       <ul class="au-side__list">
         {% for entry in entries %}
-          {% set target = url_for(entry.endpoint) %}
+          {% set target = url_for(entry.endpoint, **entry.args) %}
           {% set is_destination = current_path in ns.targets %}
           {% set active = current_path == target
                           or (not is_destination
@@ -64,7 +64,14 @@
           {{ current_user().name }}
         {% endif %}
       </span>
-      <span class="au-side__who-role">{{ current_user().role.value|title }}</span>
+      {# Staff are identified by their employee code, not a roll number -- they
+         do not have one, and printing an empty value under a roll label reads
+         as a broken account rather than as the wrong identifier. #}
+      {% if not current_user().is_student and current_user().employee_code %}
+        <span class="au-side__who-role">{{ current_user().employee_code }}</span>
+      {% else %}
+        <span class="au-side__who-role">{{ current_user().role.value|title }}</span>
+      {% endif %}
     </a>
 
     {# Sign-out is POST so a link or prefetch can never end the session. #}

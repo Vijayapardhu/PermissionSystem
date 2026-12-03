@@ -6,8 +6,8 @@
   <title>Permission Letter {{ qr.reference if qr else 'REQ-%04d' % request.id }} &middot; {{ UNIVERSITY_NAME }}</title>
   <link rel="icon" href="{{ asset('images/aditya-crest.png') }}">
   <link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600;700&family=Georgia:serif&display=swap" rel="stylesheet">
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="{{ url_for('static', filename='vendor/css/bootstrap.min.css') }}" rel="stylesheet">
+  <link href="{{ url_for('static', filename='vendor/css/bootstrap-icons.min.css') }}" rel="stylesheet">
   <link href="{{ asset('css/style.css') }}" rel="stylesheet">
   <style>
     /* The letter, laid out to the supplied design.
@@ -598,17 +598,39 @@
           <th>Permission type</th>
           <td>{% if request.permission_type.value == 'LEAVE' %}Leave (retired){% else %}Activity{% endif %} Permission</td>
         </tr>
+        {% if request.event_name %}
         <tr>
-          <th>Period</th>
+          <th>Event</th>
+          <td>{{ request.event_name }}</td>
+        </tr>
+        {% endif %}
+        {% set route = request.route_category or request.route_display or 'GENERAL' %}
+        <tr>
+          <th>Review queue</th>
+          <td>{{ 'Proctor' if route == 'GENERAL' else route|title }}</td>
+        </tr>
+        <tr>
+          <th>Dates</th>
           <td>
             {{ request.start_date.strftime('%d %B %Y') }}
             {% if request.end_date != request.start_date %}
               to {{ request.end_date.strftime('%d %B %Y') }}
             {% endif %}
+          </td>
+        </tr>
+        {% if request.period %}
+        <tr>
+          <th>Session</th>
+          <td>{{ request.period|title }}</td>
+        </tr>
+        {% endif %}
+        <tr>
+          <th>Time</th>
+          <td>
             {% if request.start_time and request.end_time %}
-              <span class="letter-time">({{ request.start_time.strftime('%I:%M %p') }} &ndash; {{ request.end_time.strftime('%I:%M %p') }})</span>
+              {{ request.start_time.strftime('%I:%M %p') }} &ndash; {{ request.end_time.strftime('%I:%M %p') }}
             {% else %}
-              <span class="letter-time">(All day)</span>
+              All day
             {% endif %}
           </td>
         </tr>
@@ -695,6 +717,6 @@
     </p>
   </article>
 
-  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="{{ url_for('static', filename='vendor/js/bootstrap.bundle.min.js') }}"></script>
 </body>
 </html>

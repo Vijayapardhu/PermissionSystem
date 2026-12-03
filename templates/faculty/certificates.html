@@ -1,0 +1,335 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import stat, csrf_field, empty_state, date with context %}
+{% block title %}Certificates &middot; {{ APP_NAME }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-head__title">Semester Certificates</h1>
+    <p class="page-head__sub">
+      Online-course certificates collected each semester from a proctor list,
+      your classes, a timetable section, or a department-wide activity. Create a
+      round, then read it back as submitted or missing.
+    </p>
+  </div>
+  <div class="page-head__actions">
+    {% if requirements %}
+    <a href="{{ url_for('faculty.export_all_certificates') }}"
+       class="btn btn-success btn-pill">
+      <i class="bi bi-file-earmark-excel"></i> Download Overall Excel
+    </a>
+    {% endif %}
+    <a href="{{ url_for('faculty.proctor_students') }}"
+       class="btn btn-outline-secondary btn-pill">
+      <i class="bi bi-person-check"></i> Proctor Students
+    </a>
+  </div>
+</div>
+
+<div class="stat-grid">
+  {{ stat('Certificates', requirements | length, 'award', 'primary') }}
+  {{ stat('Students', total_students, 'people', 'info') }}
+  {{ stat('Submitted', total_submitted, 'check-circle', 'success') }}
+  {{ stat('Missing', total_missing, 'exclamation-circle', 'danger') }}
+</div>
+
+<div class="row g-3">
+  <div class="col-12 col-xl-8">
+    <div class="card-au">
+      <div class="card-au__head">
+        <h2 class="card-au__title"><i class="bi bi-award"></i> Certificate Rounds</h2>
+        <span class="form-text">
+          {{ requirements | length }} certificate{{ '' if requirements|length == 1 else 's' }}
+        </span>
+      </div>
+
+      {% if requirements %}
+      <div class="au-table-wrap">
+        <table class="table-au">
+          <thead>
+            <tr>
+              <th class="table-au__idx">#</th>
+              <th>Certificate</th>
+              <th>Audience</th>
+              <th>Semester</th>
+              <th class="table-au__num">Submitted</th>
+              <th class="table-au__num">Missing</th>
+              <th>Due</th>
+              <th class="table-au__actions">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for requirement in requirements %}
+            <tr>
+              <td class="table-au__idx">{{ loop.index }}</td>
+              <td class="table-au__strong">
+                <a href="{{ url_for('faculty.certificate_detail', requirement_id=requirement.id) }}">
+                  {{ requirement.title }}
+                </a>
+                {% if requirement.is_closed %}
+                  <span class="badge text-bg-secondary ms-1">Closed</span>
+                {% endif %}
+              </td>
+              <td>
+                {{ requirement.group_label }}
+                {% if requirement.audience_type == 'CLASS' and requirement.class_count > 1 %}
+                  <div class="form-text">{{ requirement.class_count }} classes combined</div>
+                {% elif requirement.group_section and requirement.audience_type == 'PROCTOR' %}
+                  <div class="form-text">{{ requirement.group_section }}</div>
+                {% endif %}
+                {% if requirement.event_name %}
+                  <div class="form-text"><i class="bi bi-calendar-event"></i> {{ requirement.event_name }}</div>
+                {% endif %}
+              </td>
+              <td class="text-nowrap">{{ requirement.semester }}</td>
+              <td class="table-au__num">
+                <span class="badge-au badge-au--approved">{{ requirement.submitted_count }}</span>
+              </td>
+              <td class="table-au__num">
+                {% if requirement.missing_count %}
+                  <span class="badge-au badge-au--rejected">{{ requirement.missing_count }}</span>
+                {% else %}
+                  <span class="badge-au badge-au--approved">0</span>
+                {% endif %}
+              </td>
+              <td class="text-nowrap small">
+                {{ requirement.due_label }}
+                {% if requirement.due_date and requirement.is_closed %}
+                  <div class="form-text text-danger">Deadline passed</div>
+                {% endif %}
+              </td>
+              <td class="table-au__actions text-nowrap">
+                <a href="{{ url_for('faculty.certificate_detail', requirement_id=requirement.id) }}"
+                   class="btn btn-sm btn-primary btn-pill">Open</a>
+                <a href="{{ url_for('faculty.export_certificates', requirement_id=requirement.id) }}"
+                   class="btn btn-sm btn-outline-success btn-pill"
+                   title="Download this proctor list as Excel">
+                  <i class="bi bi-file-earmark-excel"></i>
+                </a>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="table-foot">
+        <span>
+          The list export carries one class, proctor list or audience per sheet.
+          The overall export puts each class/list on its own sheet, with every
+          certificate as a column. Submitted is green and missing is red.
+          Create the same certificate for several classes at once by ticking more
+          than one class.
+        </span>
+      </div>
+      {% else %}
+        {{ empty_state('award', 'No certificates yet',
+                       'Create the first certificate round on the right. Students on the selected proctor lists will see it on their Certificates page.') }}
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="col-12 col-xl-4">
+    {% set class_options = all_classes if can_broadcast else classes %}
+    {% set default_audience = 'PROCTOR' if proctoring_scope else ('CLASS' if class_options else ('PROCTOR' if groups else 'SECTION')) %}
+    {% set proctoring_scope = scope == 'proctoring' %}
+    {% set teaching_scope = scope == 'teaching' %}
+    <div class="card-au">
+      <div class="card-au__head">
+        <h2 class="card-au__title"><i class="bi bi-plus-circle"></i> Create Certificate</h2>
+      </div>
+      <div class="card-au__body">
+        {% if groups or class_options or can_broadcast %}
+        <form method="post" action="{{ url_for('faculty.create_certificates') }}"
+              enctype="multipart/form-data" id="create-certificate-form">
+          {{ csrf_field() }}
+
+          <div class="mb-3">
+            <label for="certificate-audience" class="form-label">Who should submit?</label>
+            <select class="form-select" id="certificate-audience"
+                    name="audience_type">
+              {% if class_options and not proctoring_scope %}
+              <option value="CLASS" {{ 'selected' if default_audience == 'CLASS' }}>
+                {{ 'My classes' if not can_broadcast else 'Selected classes' }}
+              </option>
+              {% endif %}
+              {% if groups and not teaching_scope %}
+              <option value="PROCTOR" {{ 'selected' if default_audience == 'PROCTOR' }}>
+                Proctor list
+              </option>
+              {% endif %}
+              {% if can_broadcast and not proctoring_scope %}
+              <option value="SECTION" {{ 'selected' if default_audience == 'SECTION' }}>
+                Whole timetable section
+              </option>
+              <option value="DEPARTMENT">All department students</option>
+              <option value="CUSTOM">Uploaded roll list</option>
+              {% endif %}
+            </select>
+          </div>
+
+          {% if class_options and not proctoring_scope %}
+          <fieldset class="mb-3" data-audience-panel="CLASS">
+            <legend class="form-label fs-6">
+              {{ 'My classes' if not can_broadcast else 'Classes' }}
+              <span class="text-danger">*</span>
+            </legend>
+            <div class="border rounded p-2" style="max-height: 12rem; overflow-y: auto;">
+              {% for group in class_options %}
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="class_ids"
+                       value="{{ group.id }}" id="cert-class-{{ group.id }}"
+                       {{ 'checked' if class_options|length == 1 }}>
+                <label class="form-check-label" for="cert-class-{{ group.id }}">
+                  {{ group.name }}
+                  <span class="form-text">
+                    {{ group.member_count }} student{{ '' if group.member_count == 1 else 's' }}
+                    {% if group.section_code %} &middot; {{ group.section_code }}{% endif %}
+                  </span>
+                </label>
+              </div>
+              {% endfor %}
+            </div>
+            <div class="form-text">
+              Tick more than one class to create one round with one upload per
+              student and a class-wise Excel.
+            </div>
+          </fieldset>
+          {% endif %}
+
+          {% if groups and not teaching_scope %}
+          <fieldset class="mb-3" data-audience-panel="PROCTOR">
+            <legend class="form-label fs-6">Proctor lists <span class="text-danger">*</span></legend>
+            <div class="border rounded p-2" style="max-height: 12rem; overflow-y: auto;">
+              {% for group in groups %}
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="group_ids"
+                       value="{{ group.id }}" id="cert-group-{{ group.id }}"
+                       {{ 'checked' if groups|length == 1 }}>
+                <label class="form-check-label" for="cert-group-{{ group.id }}">
+                  {{ group.name }}
+                  <span class="form-text">
+                    {{ group.member_count }} student{{ '' if group.member_count == 1 else 's' }}
+                    {% if group.section_code %} &middot; {{ group.section_code }}{% endif %}
+                  </span>
+                </label>
+              </div>
+              {% endfor %}
+            </div>
+            <div class="form-text">One certificate record is created per selected list.</div>
+          </fieldset>
+          {% endif %}
+
+          {% if can_broadcast and not proctoring_scope %}
+          <fieldset class="mb-3" data-audience-panel="SECTION">
+            <legend class="form-label fs-6">Timetable section <span class="text-danger">*</span></legend>
+            <select class="form-select" name="section_code">
+              <option value="">Choose a section…</option>
+              {% for item in sections %}
+              <option value="{{ item.section }}">
+                {{ item.section }} &middot; {{ item.class_count }} classes &middot;
+                {{ item.student_count }} students
+              </option>
+              {% endfor %}
+            </select>
+          </fieldset>
+
+          <fieldset class="mb-3" data-audience-panel="DEPARTMENT">
+            <legend class="form-label fs-6">Department <span class="text-danger">*</span></legend>
+            <input class="form-control" name="department"
+                   value="{{ user.department or 'CSE' }}" maxlength="40">
+            <div class="form-text">Every active student in this department.</div>
+          </fieldset>
+
+          <fieldset class="mb-3" data-audience-panel="CUSTOM">
+            <legend class="form-label fs-6">Roll-number list <span class="text-danger">*</span></legend>
+            <input type="file" class="form-control" name="rolls_file"
+                   accept=".xlsx,.xlsm,.csv">
+            <div class="form-text">
+              One roll number per row. Unknown rolls stay on the list as
+              “Not provisioned”.
+            </div>
+          </fieldset>
+          {% endif %}
+
+          {% if coordinated_events %}
+          <div class="mb-3">
+            <label for="event_id" class="form-label">
+              Activity
+              {% if can_broadcast and not user.is_hod %}
+                <span class="text-danger">*</span>
+              {% endif %}
+            </label>
+            <select class="form-select" id="event_id" name="event_id">
+              <option value="">No activity</option>
+              {% for event in coordinated_events %}
+              <option value="{{ event.id }}">{{ event.name }}</option>
+              {% endfor %}
+            </select>
+            <div class="form-text">
+              Broad rounds are created under the activity that authorises them.
+            </div>
+          </div>
+          {% endif %}
+
+          <div class="mb-3">
+            <label for="title" class="form-label">Certificate name <span class="text-danger">*</span></label>
+            <input class="form-control" id="title" name="title" required
+                   minlength="3" maxlength="120"
+                   placeholder="e.g. Agile Certificate">
+          </div>
+
+          <div class="row g-2 mb-3">
+            <div class="col-6">
+              <label for="semester" class="form-label">Semester <span class="text-danger">*</span></label>
+              <select class="form-select" id="semester" name="semester" required>
+                <option value="">Choose…</option>
+                {% for semester in semesters %}
+                <option value="{{ semester }}">{{ semester }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-6">
+              <label for="due_date" class="form-label">Due date</label>
+              <input type="date" class="form-control" id="due_date" name="due_date">
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <label for="instructions" class="form-label">Instructions</label>
+            <textarea class="form-control" id="instructions" name="instructions"
+                      rows="2" maxlength="2000"
+                      placeholder="What file should students upload?"></textarea>
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-pill w-100">
+            <i class="bi bi-plus-lg"></i> Create certificate
+          </button>
+          <div class="form-text mt-2">
+            Students can upload or replace their file until the due date. After
+            it passes, the round is locked until you extend the date.
+          </div>
+        </form>
+        {% else %}
+          {{ empty_state('person-check', 'No classes or proctor lists',
+                         'Create a class or proctor list first, then come back to ask for its semester certificates.') }}
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var select = document.getElementById('certificate-audience');
+  if (!select) return;
+  var panels = document.querySelectorAll('[data-audience-panel]');
+  function sync() {
+    panels.forEach(function (panel) {
+      panel.classList.toggle('d-none', panel.dataset.audiencePanel !== select.value);
+    });
+  }
+  select.addEventListener('change', sync);
+  sync();
+})();
+</script>
+{% endblock %}

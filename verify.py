@@ -85,8 +85,15 @@ with app.test_request_context():
         'auth.dev_login', 'auth.logout',
         'student.dashboard', 'student.new_request', 'student.requests',
         'student.request_detail', 'student.withdraw',
+        'student.certificates', 'student.upload_certificate',
+        'student.download_certificate',
         'faculty.dashboard', 'faculty.request_detail', 'faculty.action',
         'faculty.download_proof', 'faculty.reassign',
+        'faculty.certificates', 'faculty.create_certificates',
+        'faculty.certificate_detail', 'faculty.update_certificate',
+        'faculty.delete_certificate', 'faculty.export_certificates',
+        'faculty.export_all_certificates',
+        'faculty.download_certificate',
         'hod.dashboard', 'hod.print_report',
     }
     missing = expected - endpoints
@@ -921,11 +928,12 @@ check('a failed call is retried at least once, so a blip is survivable',
 check('health probe verdict is cached so polling costs no query',
       _store_cfg['HEALTH_DB_CACHE_SECONDS'] >= 10,
       'an uncached probe costs a round trip on every poll')
-check('config carries no Postgres settings at all',
-      not any(key == 'DATABASE_URL' or key.startswith('DB_')
-              for key in _store_cfg),
-      str(sorted(key for key in _store_cfg
-                 if key == 'DATABASE_URL' or key.startswith('DB_'))))
+check('the Postgres settings are documented, not incidental',
+      'DATABASE_URL' in _store_cfg and 'DATABASE_BACKEND' in _store_cfg,
+      'a Postgres target needs both the URL and the backend that selects it')
+check('no leftover DB_* keys from the retired Supabase integration',
+      not any(key.startswith('DB_') for key in _store_cfg),
+      str(sorted(key for key in _store_cfg if key.startswith('DB_'))))
 
 # Static assets: long max-age is only safe because the URL is versioned.
 _cache_app = create_app()
@@ -1123,6 +1131,47 @@ _gaps = sorted(
 check('every endpoint has a page grant or is exempt', not _gaps,
       f'open to any signed-in account: {_gaps}')
 
+# A view function whose name matches a function it calls calls *itself*.
+#
+# Four of the faculty leave routes were written that way -- `request_substitution`
+# the view calling `request_substitution` the service function -- and every one of
+# those buttons returned a 500. Nothing here can see it: a test that calls the
+# service function directly never goes near the view, and the page still renders
+# fine because the bug is only on the POST. It was found by walking the running
+# site, which is not something this harness does, so it is checked statically here
+# instead.
+import ast as _ast  # noqa: E402
+import os as _os  # noqa: E402
+
+_ROUTE_DECORATORS = {'route', 'get', 'post', 'delete', 'patch', 'put'}
+_shadowed = []
+for _base, _dirs, _files in _os.walk('app'):
+    _dirs[:] = [d for d in _dirs if d != '__pycache__']
+    for _name in _files:
+        if not _name.endswith('.py'):
+            continue
+        _path = _os.path.join(_base, _name)
+        with open(_path, encoding='utf-8') as _handle:
+            _tree = _ast.parse(_handle.read(), filename=_path)
+        for _node in _ast.walk(_tree):
+            if not isinstance(_node, (_ast.FunctionDef, _ast.AsyncFunctionDef)):
+                continue
+            _is_view = any(
+                isinstance(_d, _ast.Call)
+                and isinstance(_d.func, _ast.Attribute)
+                and _d.func.attr in _ROUTE_DECORATORS
+                for _d in _node.decorator_list)
+            if not _is_view:
+                continue
+            _calls = {_c.func.id for _c in _ast.walk(_node)
+                      if isinstance(_c, _ast.Call) and isinstance(_c.func, _ast.Name)}
+            if _node.name in _calls:
+                _shadowed.append(f'{_path}:{_node.lineno} {_node.name}()')
+
+check('no route view calls a function of its own name', not _shadowed,
+      'alias the import instead, e.g. `import foo as foo_service`: '
+      + ', '.join(_shadowed))
+
 # The sign-in half of the flow and the public verification page have to work
 # before anyone holds a grant, so they are exempt by name.
 check('the public verification page stays reachable without a grant',
@@ -1155,6 +1204,23 @@ for _page, _role, _allowed in [
 ]:
     check(f'{_role.value} {"may" if _allowed else "may not"} open {_page}',
           page_allows(_page, _role) is _allowed)
+
+# Certificates are a separate page on each side of the portal: a student may
+# only see their own, and a lecturer may only see lists they proctor. The route
+# still checks list ownership; the page grant keeps the other roles out.
+for _page in ('student.certificates', 'student.upload_certificate',
+              'student.download_certificate'):
+    check(f'a student may open {_page}', page_allows(_page, _Role.STUDENT))
+    check(f'a lecturer may not open {_page}',
+          not page_allows(_page, _Role.LECTURER))
+for _page in ('faculty.certificates', 'faculty.create_certificates',
+              'faculty.certificate_detail', 'faculty.update_certificate',
+              'faculty.delete_certificate', 'faculty.export_certificates',
+              'faculty.export_all_certificates',
+              'faculty.download_certificate'):
+    check(f'a lecturer may open {_page}', page_allows(_page, _Role.LECTURER))
+    check(f'a student may not open {_page}',
+          not page_allows(_page, _Role.STUDENT))
 
 # A grant is written with the enum and reached at runtime with the role's string
 # value, because that is what the session row holds. Both spellings must agree.
@@ -1250,15 +1316,19 @@ for package in ['Flask', 'msal', 'python-dotenv', 'gunicorn',
     check(f'requirements pins {package}',
           re.search(rf'^{re.escape(package)}==', _req, re.M) is not None)
 
-# The store client and the storage client both pin exactly, so a plain
-# "package==" match would miss nothing -- but a stale Postgres driver left in the
-# list would still be installed on every deploy, so assert its absence.
+# The store clients and the storage client all pin exactly, so a plain
+# "package==" match would miss nothing.
 check('requirements pins the Firestore client',
       re.search(r'^google-cloud-firestore==', _req, re.M) is not None)
 check('requirements pins the proof storage client',
       re.search(r'^boto3==', _req, re.M) is not None)
-check('requirements no longer installs the Postgres driver',
-      'psycopg' not in _req, 'psycopg is still pinned')
+# psycopg is back, deliberately: the SQL store connects to Postgres in production
+# and Render's managed Postgres is the target. It was absent while Postgres had
+# been retired in favour of Firestore, so this assertion used to be the opposite
+# -- and would have failed the moment the SQL store shipped.
+check('requirements pins the Postgres driver for the SQL store',
+      re.search(r'^psycopg(\[binary\])?==', _req, re.M) is not None,
+      'DATABASE_URL selects Postgres, which cannot start without this')
 check('requirements no longer pulls the MySQL driver',
       'mysql' not in _req.lower())
 
@@ -1652,7 +1722,7 @@ try:
     check('HOD dashboard chart data is valid JSON',
           all(token in page for token in ['data-labels', 'data-values']))
 
-    page = client.get('/hod/report/print').get_data(as_text=True)
+    page = client.get('/hod/report/print?date=2026-10-01').get_data(as_text=True)
     check('print report renders the HOD signature block',
           'HOD Signature' in page)
     check('  -> and no faculty signature: the report is the HOD\u2019s record',
@@ -2512,11 +2582,12 @@ check('config carries the Firestore settings',
       str([key for key in ('FIREBASE_PROJECT_ID', 'FIRESTORE_DATABASE',
                            'FIRESTORE_TIMEOUT_SECONDS', 'FIRESTORE_RETRIES')
            if key not in _firestore_config]))
-check('config carries no Postgres settings',
-      not any(key == 'DATABASE_URL' or key.startswith('DB_')
-              for key in _firestore_config),
-      str(sorted(key for key in _firestore_config
-                 if key == 'DATABASE_URL' or key.startswith('DB_'))))
+check('the Postgres settings are documented, not incidental',
+      'DATABASE_URL' in _firestore_config and 'DATABASE_BACKEND' in _firestore_config,
+      'a Postgres target needs both the URL and the backend that selects it')
+check('no leftover DB_* keys from the retired Supabase integration',
+      not any(key.startswith('DB_') for key in _firestore_config),
+      str(sorted(key for key in _firestore_config if key.startswith('DB_'))))
 check('health probe verdicts are cached',
       _firestore_config['HEALTH_DB_CACHE_SECONDS'] >= 10,
       'an uncached probe costs a query on every poll')
@@ -2995,9 +3066,10 @@ def _with_service_patches(rows_by_id, overlaps, **extra):
 
 # ---- The overlap rule ----
 # A request over a known window, so each case states its own dates rather than
-# inheriting make_request's. November, because submit_request refuses a start
-# date in the past and the harness runs against the real clock.
-NOV_10, NOV_12, NOV_30 = _date(2026, 11, 10), _date(2026, 11, 12), _date(2026, 11, 30)
+# inheriting make_request's. November 2027, because submit_request refuses a
+# start date in the past and the harness runs against the real clock. Keep the
+# year well ahead of the wall clock so the suite does not expire again.
+NOV_10, NOV_12, NOV_30 = _date(2027, 11, 10), _date(2027, 11, 12), _date(2027, 11, 30)
 
 
 def _req(rid, start, end, status=RequestStatus.PENDING):
@@ -3013,16 +3085,16 @@ _BASE = _req(1, NOV_10, NOV_12)
 check('a live request on the same days is found',
       len(_overlapping([_BASE])(1, NOV_10, NOV_12)) == 1)
 check('a request that ends the day before does not overlap',
-      _overlapping([_BASE])(1, _date(2026, 11, 13), _date(2026, 11, 20)) == [])
+      _overlapping([_BASE])(1, _date(2027, 11, 13), _date(2027, 11, 20)) == [])
 check('a request that starts the day after does not overlap',
-      _overlapping([_BASE])(1, _date(2026, 11, 1), _date(2026, 11, 9)) == [])
+      _overlapping([_BASE])(1, _date(2027, 11, 1), _date(2027, 11, 9)) == [])
 check('a request partly covering the window is found',
-      len(_overlapping([_BASE])(1, NOV_12, _date(2026, 11, 20))) == 1)
+      len(_overlapping([_BASE])(1, NOV_12, _date(2027, 11, 20))) == 1)
 # A request wholly enclosing the new window is the clearest duplicate of all.
 check('a request enclosing the whole window is found',
-      len(_overlapping([_req(1, _date(2026, 11, 1), NOV_30)])(1, NOV_10, NOV_12)) == 1)
+      len(_overlapping([_req(1, _date(2027, 11, 1), NOV_30)])(1, NOV_10, NOV_12)) == 1)
 check('touching days count as overlapping',
-      len(_overlapping([_BASE])(1, NOV_12, _date(2026, 11, 15))) == 1)
+      len(_overlapping([_BASE])(1, NOV_12, _date(2027, 11, 15))) == 1)
 
 for _dead in (RequestStatus.REJECTED, RequestStatus.CANCELLED,
               RequestStatus.EXPIRED):
@@ -3045,8 +3117,9 @@ try:
     _args = dict(
         student=STUDENT, permission_type='CLASSROOM',
         reason='Medical appointment with the dentist at the city hospital',
-        start_date_raw='2026-11-11', end_date_raw='2026-11-13',
+        start_date_raw='2027-11-11', end_date_raw='2027-11-13',
         start_time_raw='', end_time_raw='', proof_file=None,
+        period='full_day',
         base_url='http://localhost',
     )
 
@@ -3077,8 +3150,9 @@ try:
     svc.submit_request(
         student=STUDENT, permission_type='CLASSROOM',
         reason='Medical appointment with the dentist at the city hospital',
-        start_date_raw='2026-11-01', end_date_raw='2026-11-02',
+        start_date_raw='2027-11-01', end_date_raw='2027-11-02',
         start_time_raw='', end_time_raw='', proof_file=None,
+        period='full_day',
         base_url='http://localhost',
     )
     check('a request with no overlap needs no confirmation', bool(_log['created']))
@@ -3474,13 +3548,22 @@ try:
     check('a sub-event cannot have children of its own',
           'cannot have children' in _bad_parent.get_data(as_text=True))
 
-    _bad_coord = client.post(
-        '/hod/events/save',
-        data={'name': 'Hackathon', 'event_id': '1', 'coordinator_id': '999',
-              '_csrf_token': 'workflow-token'},
-        follow_redirects=True)
+    # patch_models answers every lookup with the signed-in HOD, which would make
+    # coordinator 999 look real. Narrow the lookup for this one request so the
+    # unknown id really is unknown.
+    _orig_user_find = user_mod.UserModel.find_by_id
+    user_mod.UserModel.find_by_id = staticmethod(
+        lambda uid: HOD if uid == 3 else None)
+    try:
+        _bad_coord = client.post(
+            '/hod/events/save',
+            data={'name': 'Hackathon', 'event_id': '1', 'coordinator_id': '999',
+                  '_csrf_token': 'workflow-token'},
+            follow_redirects=True)
+    finally:
+        user_mod.UserModel.find_by_id = _orig_user_find
     check('an unknown coordinator saves nothing',
-          'not an active lecturer' in _bad_coord.get_data(as_text=True))
+          'not on the teaching staff' in _bad_coord.get_data(as_text=True))
 finally:
     _Events.list_tree = _orig_tree
     _Events.create = _orig_event_create
@@ -3577,7 +3660,8 @@ try:
         '/student/requests/new',
         data={'permission_type': 'CLASSROOM',
               'reason': 'Medical appointment with the dentist at the city',
-              'start_date': '2026-11-11', 'end_date': '2026-11-12',
+              'start_date': '2027-11-11', 'end_date': '2027-11-12',
+              'period': 'full_day',
               'duplicate_ack': '',
               '_csrf_token': 'workflow-token'},
     )
@@ -3720,8 +3804,9 @@ try:
             _svc.submit_request(
                 student=STUDENT, permission_type='CLASSROOM',
                 reason='Medical appointment with the dentist at the city',
-                start_date_raw='2026-11-11', end_date_raw='2026-11-13',
+                start_date_raw='2027-11-11', end_date_raw='2027-11-13',
                 start_time_raw='', end_time_raw='', proof_file=None,
+                period='full_day',
                 base_url='http://localhost', member_ids=[7, 8])
         except _svc.DuplicateRequestError as exc:
             _clash = exc
@@ -3843,8 +3928,9 @@ try:
         _svc.submit_request(
             student=STUDENT, permission_type='LEAVE',
             reason='Medical appointment with the dentist at the city',
-            start_date_raw='2026-12-01', end_date_raw='2026-12-02',
+            start_date_raw='2027-12-01', end_date_raw='2027-12-02',
             start_time_raw='', end_time_raw='', proof_file=None,
+            period='full_day',
             base_url='http://localhost')
     except _svc.ValidationError:
         _refused = True
@@ -3855,8 +3941,9 @@ try:
     _svc.submit_request(
         student=STUDENT, permission_type='CLASSROOM',
         reason='Inter-college fest with the robotics club',
-        start_date_raw='2026-12-01', end_date_raw='2026-12-02',
+        start_date_raw='2027-12-01', end_date_raw='2027-12-02',
         start_time_raw='', end_time_raw='', proof_file=None,
+        period='full_day',
         base_url='http://localhost')
     check('an activity request is still accepted', bool(_log['created']))
 finally:

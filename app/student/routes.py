@@ -1,19 +1,30 @@
+import io
+import mimetypes
 from datetime import date, datetime, time
 
 from flask import (
-    Blueprint, abort, flash, jsonify, redirect, render_template, request, url_for,
+    Blueprint, abort, flash, jsonify, redirect, render_template, request,
+    send_file, url_for,
 )
 
 from app.models import RequestStatus
-from app.models.classes import MemberModel
+from app.models.classes import (
+    ClassModel, MemberModel, ProctorModel, KIND_CLASS, KIND_PROCTOR,
+)
+from app.models.certificate import CertificateModel
 from app.models.permission import (
     ApprovalModel, PermissionModel, ProofModel, attach_members,
 )
 from app.models.user import UserModel
+from app.faculty.routes import annotate_routes, annotate_events
 from app.permissions.pages import permission_required
 from app.permissions.service import (
-    DuplicateRequestError, ValidationError, cancel_request, resolve_members,
+    DuplicateRequestError, ValidationError, cancel_request,
+    find_proctor_for_student, resolve_members,
     student_can_view, submit_request,
+)
+from app.utils.files import (
+    UploadError, delete_proof, fetch_proof, validate_and_store,
 )
 from app.utils.qr import letter_qr
 from app.utils.security import current_user, login_required
@@ -80,8 +91,13 @@ def dashboard():
 @permission_required('student.new_request')
 def new_request():
     user = current_user()
+    from app.models.events import EventModel
+    events = EventModel.list_tree()
 
     if request.method == 'POST':
+        event_id_raw = (request.form.get('event_id') or '').strip()
+        event_id = int(event_id_raw) if event_id_raw.isdigit() else None
+        period = (request.form.get('period') or '').strip().lower()
         try:
             request_id = submit_request(
                 student=user,
@@ -95,13 +111,10 @@ def new_request():
                 base_url=url_for('faculty.dashboard', _external=True).rsplit('/', 1)[0],
                 duplicate_ack=bool(request.form.get('duplicate_ack')),
                 member_ids=request.form.getlist('member_ids'),
+                event_id=event_id,
+                period=period or None,
             )
         except DuplicateRequestError as exc:
-            # Caught ahead of ValidationError: it is a subclass, so the order is
-            # what keeps the overlapping requests on screen instead of only their
-            # count, each labelled with the student it belongs to. The form comes
-            # back with the student's values intact and the proof field cleared,
-            # because nothing was uploaded on this attempt.
             flash(str(exc), 'warning')
             return render_template(
                 'student/new_request.html',
@@ -112,6 +125,7 @@ def new_request():
                                 for c in exc.clashes},
                 selected_members=resolve_members(
                     user, request.form.getlist('member_ids')),
+                events=events,
             )
         except ValidationError as exc:
             flash(str(exc), 'danger')
@@ -119,6 +133,7 @@ def new_request():
                 'student/new_request.html', user=user, form=request.form,
                 selected_members=resolve_members(
                     user, request.form.getlist('member_ids')),
+                events=events,
             )
 
         flash(f'Request #{request_id} submitted and sent for review.', 'success')
@@ -129,6 +144,7 @@ def new_request():
         user=user,
         form={},
         default_type='CLASSROOM',
+        events=events,
     )
 
 
@@ -146,6 +162,8 @@ def requests():
             selected = None
 
     records = PermissionModel.find_by_student(user.id, status=selected, limit=200)
+    annotate_routes(records)
+    annotate_events(records)
     return render_template(
         'student/requests.html',
         user=user,
@@ -167,6 +185,8 @@ def request_detail(request_id: int):
 
     student = UserModel.find_by_id(record.student_id)
     attach_members([record])
+    annotate_routes([record])
+    annotate_events([record])
     proofs = ProofModel.find_by_request(request_id)
     history = ApprovalModel.find_by_request(request_id)
 
@@ -183,28 +203,88 @@ def request_detail(request_id: int):
 @student_bp.route('/classes')
 @permission_required('student.classes_for_student')
 def classes_for_student():
-    """Classes this student belongs to, and their permissions in each."""
+    """Classes this student is taught in, plus who their proctor is.
+
+    The two lists are kept apart here on purpose. Both live in `class_groups`,
+    so an unfiltered read returned the student's proctor list alongside their
+    subjects, and a proctor list rendered as a class looked like something with
+    a timetable and a subject they had to attend. A proctor list has
+    neither; it only decides whose queue their permission request lands in, so
+    it is presented as its own thing with its own explanation.
+    """
     from app.models.firestore import store
 
     user = current_user()
 
     MemberModel.relink_unresolved()
 
-    # Roster rows, then the classes they point at, then their lecturers. Three
+    # Roster rows, then the groups they point at, then their lecturers. Three
     # reads instead of one join, and each is a single-field lookup.
-    class_ids = {
-        row.get('class_id')
-        for row in store.documents('class_members', student_id=user.id)
-        if row.get('enrolled', True)
-    }
-    groups = [row for row in store.documents('class_groups')
-              if row.get('id') in class_ids]
-    faculty_names = {
-        row['id']: row.get('name') for row in store.documents('users')
-    }
-    for group in groups:
-        group['faculty_name'] = faculty_names.get(group.get('faculty_id'))
-    groups.sort(key=lambda g: g.get('name') or '')
+    memberships = [row for row in store.documents('class_members',
+                                                  student_id=user.id)
+                   if row.get('enrolled', True)]
+    class_ids = {row.get('class_id') for row in memberships}
+
+    faculty = {row['id']: row for row in store.documents('users')}
+
+    # Split by kind BEFORE anything is rendered. Filtering after the fact, in a
+    # template, is how the two got mixed in the first place -- the context
+    # carried both and every consumer had to remember to drop one.
+    taught, proctor_groups = [], []
+    for row in store.documents('class_groups'):
+        if row.get('id') not in class_ids:
+            continue
+        kind = row.get('kind') or KIND_CLASS
+        (proctor_groups if kind == KIND_PROCTOR else taught).append(row)
+
+    for group in taught:
+        owner = faculty.get(group.get('faculty_id'))
+        group['faculty_name'] = (owner or {}).get('name')
+        # The subject is what tells one of a student's classes from another --
+        # they take the same section several times over, once per subject, and
+        # the class name alone is a section label the student already knows.
+        group['subject_code'] = group.get('subject_code')
+        group['course_name'] = group.get('course_name')
+        group['faculty_code'] = (owner or {}).get('employee_code')
+    taught.sort(key=lambda g: ((g.get('section_code') or ''),
+                               (g.get('subject_code') or ''),
+                               (g.get('name') or '')))
+
+    # The proctor side: who reviews this student's requests, and who they share
+    # that proctor with. The classmates are the point -- a student can see at a
+    # glance that a request will be read by the lecturer who mentors their batch
+    # rather than by whoever happened to be least busy.
+    #
+    # The proctor comes from the routing service, NOT from
+    # `ProctorModel.group_for_student`. A student can be on more than one proctor
+    # list, and routing breaks that tie by whoever has the smaller open queue --
+    # so reading the first list's owner would name one proctor while their
+    # request was in fact decided by another. The card must not contradict what
+    # the request will actually do.
+    proctor_view = None
+    proctor = find_proctor_for_student(user)
+    if proctor is not None:
+        peer_ids = set()
+        for group in ProctorModel.groups_for_student(user.id):
+            if group.faculty_id == proctor.id:
+                peer_ids |= ProctorModel.student_ids_in_group(group.id)
+        peer_ids.discard(user.id)
+
+        peers = []
+        for peer_id in sorted(peer_ids):
+            peer = UserModel.find_by_id(peer_id)
+            if peer is not None:
+                peers.append({'id': peer.id, 'roll_number': peer.roll_number,
+                              'name': peer.name})
+        peers.sort(key=lambda p: p['roll_number'] or '')
+
+        proctor_group = next((g for g in ProctorModel.groups_for_student(user.id)
+                              if g.faculty_id == proctor.id), None)
+        proctor_view = {
+            'group_name': proctor_group.name if proctor_group else None,
+            'proctor': proctor,
+            'peers': peers,
+        }
 
     today = date.today()
     active = PermissionModel.get_today_approved()
@@ -213,7 +293,8 @@ def classes_for_student():
     return render_template(
         'student/classes.html',
         user=user,
-        classes=groups,
+        classes=taught,
+        proctor=proctor_view,
         active_today=mine,
         today=today,
     )
@@ -233,6 +314,8 @@ def request_letter(request_id: int):
 
     student = UserModel.find_by_id(record.student_id)
     attach_members([record])
+    annotate_routes([record])
+    annotate_events([record])
     proofs = ProofModel.find_by_request(request_id)
     history = ApprovalModel.find_by_request(request_id)
 
@@ -274,3 +357,90 @@ def withdraw(request_id: int):
     except ValidationError as exc:
         flash(str(exc), 'danger')
     return redirect(url_for('student.requests'))
+
+
+# ---------- Semester certificates -----------------------------------------
+#
+# The certificates the proctor has asked this student's list to submit. One
+# card per certificate: status, deadline, and an upload/replace control that
+# disappears once the deadline has passed.
+
+@student_bp.route('/certificates')
+@permission_required('student.certificates')
+def certificates():
+    user = current_user()
+    requirements = CertificateModel.find_for_student(user.id)
+
+    return render_template(
+        'student/certificates.html',
+        user=user,
+        requirements=requirements,
+        today=date.today(),
+    )
+
+
+@student_bp.route('/certificates/<int:requirement_id>/upload',
+                  methods=['POST'])
+@permission_required('student.upload_certificate')
+def upload_certificate(requirement_id: int):
+    user = current_user()
+    requirement = CertificateModel.find_for_student_by_id(
+        requirement_id, user.id)
+    if requirement is None:
+        abort(404)
+
+    back = url_for('student.certificates')
+    if requirement.is_closed:
+        flash(
+            f'The deadline for "{requirement.title}" was '
+            f'{requirement.due_label}. Ask the organiser to extend it.',
+            'danger',
+        )
+        return redirect(back)
+
+    metadata = None
+    try:
+        metadata = validate_and_store(request.files.get('certificate'))
+        submission, old_path = CertificateModel.save_submission(
+            requirement.id, user.id, metadata)
+    except UploadError as exc:
+        flash(str(exc), 'danger')
+        return redirect(back)
+    except ValueError as exc:
+        if metadata:
+            # The row was never written, so the object just stored is orphaned.
+            delete_proof(metadata.get('file_path'))
+        flash(str(exc), 'danger')
+        return redirect(back)
+
+    if old_path:
+        # Best effort: the new file is already recorded, and a failure to remove
+        # the old object must not turn a successful replace into an error.
+        delete_proof(old_path)
+
+    action = 'replaced' if old_path else 'uploaded'
+    flash(f'"{requirement.title}" {action}: {submission.original_filename}',
+          'success')
+    return redirect(back)
+
+
+@student_bp.route('/certificates/submissions/<int:submission_id>/download')
+@permission_required('student.download_certificate')
+def download_certificate(submission_id: int):
+    user = current_user()
+    submission = CertificateModel.find_submission_by_id(submission_id)
+    if submission is None or submission.student_id != user.id:
+        abort(404)
+
+    try:
+        payload = fetch_proof(submission.file_path)
+    except UploadError:
+        abort(404)
+
+    mimetype, _ = mimetypes.guess_type(submission.original_filename)
+    return send_file(
+        io.BytesIO(payload),
+        mimetype=mimetype or f'application/{submission.file_type}',
+        as_attachment=False,
+        download_name=submission.original_filename,
+    )
