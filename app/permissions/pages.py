@@ -260,6 +260,8 @@ PAGE_PERMISSIONS = {
     # the Dean's, but reachable under the HOD's own key.
     'hod.leave_letter': (HOD,),
     'hod.activity_certificates': (HOD,),
+    'hod.save_activity_event': (HOD,),
+    'hod.delete_activity_event': (HOD,),
     'hod.semester_rollover': (HOD,),
     'hod.print_report': (HOD,),
     'hod.reports': (HOD,),

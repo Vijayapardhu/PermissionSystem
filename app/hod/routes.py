@@ -8,7 +8,7 @@ from flask import (
 from app.models import (
     ApprovalAction, LeaveStatus, PermissionType, RequestStatus, UserRole,
 )
-from app.models.classes import ClassModel, MemberModel, KIND_CLASS, KIND_PROCTOR
+from app.models.certificate import CertificateModel
 from app.models.leave import (
     AdjustmentModel, LeaveModel, LeaveSummary, TimetableModel,
 )
@@ -32,6 +32,53 @@ from app.utils.changes import diff_fields, summarise
 from app.utils.security import current_user
 
 hod_bp = Blueprint('hod', __name__, url_prefix='/hod')
+
+
+@hod_bp.route('/activity-events/save', methods=['POST'])
+@permission_required('hod.activity_certificates')
+def save_activity_event():
+    user = current_user()
+    name = (request.form.get('name') or '').strip()
+    coord_raw = (request.form.get('coordinator_id') or '').strip()
+    coord_id = int(coord_raw) if coord_raw.isdigit() else None
+    event_id_raw = (request.form.get('event_id') or '').strip()
+    from app.models.activity_events import ActivityEventModel
+    if event_id_raw.isdigit():
+        ActivityEventModel.update(int(event_id_raw), name, coord_id)
+    else:
+        ActivityEventModel.create(name, coord_id)
+    return redirect(url_for('hod.activity_certificates'))
+
+@hod_bp.route('/activity-events/delete', methods=['POST'])
+@permission_required('hod.activity_certificates')
+def delete_activity_event():
+    event_id = request.form.get('event_id')
+    if event_id and str(event_id).isdigit():
+        from app.models.activity_events import ActivityEventModel
+        ActivityEventModel.delete(int(event_id))
+    return redirect(url_for('hod.activity_certificates'))
+
+
+@hod_bp.route('/activity-certificates')
+@permission_required('hod.activity_certificates')
+def activity_certificates():
+    user = current_user()
+    requirements = [
+        r for r in CertificateModel.find_for_faculty(
+            user.id, is_hod=True, department=user.department)
+        if getattr(r, 'event_id', None)
+    ]
+    from app.models.activity_events import ActivityEventModel
+    events = ActivityEventModel.list_all()
+    lecturers = UserModel.get_lecturers()
+    return render_template(
+        'hod/activity_certificates.html',
+        user=user,
+        requirements=requirements,
+        activity_events=events,
+        lecturers=lecturers,
+    )
+
 
 
 @hod_bp.route('/semester-rollover', methods=['GET', 'POST'])
