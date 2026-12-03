@@ -130,7 +130,9 @@
 
   <div class="col-12 col-xl-4">
     {% set class_options = all_classes if can_broadcast else classes %}
-    {% set default_audience = 'CLASS' if class_options else ('PROCTOR' if groups else 'SECTION') %}
+    {% set default_audience = 'PROCTOR' if proctoring_scope else ('CLASS' if class_options else ('PROCTOR' if groups else 'SECTION')) %}
+    {% set proctoring_scope = scope == 'proctoring' %}
+    {% set teaching_scope = scope == 'teaching' %}
     <div class="card-au">
       <div class="card-au__head">
         <h2 class="card-au__title"><i class="bi bi-plus-circle"></i> Create Certificate</h2>
@@ -145,17 +147,17 @@
             <label for="certificate-audience" class="form-label">Who should submit?</label>
             <select class="form-select" id="certificate-audience"
                     name="audience_type">
-              {% if class_options %}
+              {% if class_options and not proctoring_scope %}
               <option value="CLASS" {{ 'selected' if default_audience == 'CLASS' }}>
                 {{ 'My classes' if not can_broadcast else 'Selected classes' }}
               </option>
               {% endif %}
-              {% if groups %}
+              {% if groups and not teaching_scope %}
               <option value="PROCTOR" {{ 'selected' if default_audience == 'PROCTOR' }}>
                 Proctor list
               </option>
               {% endif %}
-              {% if can_broadcast %}
+              {% if can_broadcast and not proctoring_scope %}
               <option value="SECTION" {{ 'selected' if default_audience == 'SECTION' }}>
                 Whole timetable section
               </option>
@@ -165,7 +167,7 @@
             </select>
           </div>
 
-          {% if class_options %}
+          {% if class_options and not proctoring_scope %}
           <fieldset class="mb-3" data-audience-panel="CLASS">
             <legend class="form-label fs-6">
               {{ 'My classes' if not can_broadcast else 'Classes' }}
@@ -194,7 +196,7 @@
           </fieldset>
           {% endif %}
 
-          {% if groups %}
+          {% if groups and not teaching_scope %}
           <fieldset class="mb-3" data-audience-panel="PROCTOR">
             <legend class="form-label fs-6">Proctor lists <span class="text-danger">*</span></legend>
             <div class="border rounded p-2" style="max-height: 12rem; overflow-y: auto;">
@@ -217,7 +219,7 @@
           </fieldset>
           {% endif %}
 
-          {% if can_broadcast %}
+          {% if can_broadcast and not proctoring_scope %}
           <fieldset class="mb-3" data-audience-panel="SECTION">
             <legend class="form-label fs-6">Timetable section <span class="text-danger">*</span></legend>
             <select class="form-select" name="section_code">

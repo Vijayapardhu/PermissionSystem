@@ -1063,6 +1063,7 @@ def certificates():
         total_students=sum(audience_strengths.values()),
         total_submitted=sum(r.submitted_count for r in requirements),
         total_missing=sum(r.missing_count for r in requirements),
+        scope=scope,
     )
 
 
