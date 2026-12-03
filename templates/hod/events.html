@@ -12,7 +12,7 @@
     <input class="form-control form-control-sm event-row__name" name="name"
            value="{{ event.name }}" required minlength="3" maxlength="120"
            aria-label="Event name">
-    <select class="form-select form-select-sm event-row__coord"
+    <select class="form-select form-select-sm event-row__coord searchable"
             name="coordinator_id" aria-label="Coordinator">
       <option value="">No coordinator</option>
       {% for lecturer in lecturers %}
@@ -79,7 +79,7 @@
           </div>
           <div class="mb-3">
             <label for="new_coord" class="form-label">Coordinator</label>
-            <select class="form-select" id="new_coord" name="coordinator_id">
+            <select class="form-select searchable" id="new_coord" name="coordinator_id">
               <option value="">No coordinator yet</option>
               {% for lecturer in lecturers %}
               <option value="{{ lecturer.id }}">{{ lecturer.name }}</option>

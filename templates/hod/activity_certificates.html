@@ -80,7 +80,7 @@
             </div>
             <div class="mb-3">
               <label class="form-label">Coordinator</label>
-              <select class="form-select" name="coordinator_id">
+              <select class="form-select searchable" name="coordinator_id">
                 <option value="">No coordinator yet</option>
                 {% for lecturer in lecturers %}
                 <option value="{{ lecturer.id }}">{{ lecturer.name }}</option>
