@@ -1023,6 +1023,22 @@ def _group_label(group):
     return f'{group.name} - {section}' if section else group.name
 
 
+@faculty_bp.route('/certificates/proctor')
+@faculty_bp.route('/certificates/class')
+@faculty_bp.route('/certificates/activity')
+@permission_required('faculty.certificates')
+def certificates_scoped():
+    scope = request.path.rsplit('/', 1)[-1]
+    if scope == 'proctor':
+        scope = 'proctoring'
+    elif scope == 'class':
+        scope = 'teaching'
+    elif scope == 'activity':
+        scope = 'activity'
+    # delegate to certificates() by query string
+    return redirect(url_for('faculty.certificates', scope=scope))
+
+
 @faculty_bp.route('/certificates')
 @permission_required('faculty.certificates')
 def certificates():

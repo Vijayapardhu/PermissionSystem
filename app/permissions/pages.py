@@ -128,6 +128,7 @@ PAGE_PERMISSIONS = {
     # exporting are separate grants; every view also checks that the list is the
     # signed-in lecturer's own (or that they are the HOD).
     'faculty.certificates': STAFF,
+    'faculty.certificates_scoped': STAFF,
     'faculty.create_certificates': STAFF,
     'faculty.certificate_detail': STAFF,
     'faculty.update_certificate': STAFF,
@@ -258,6 +259,7 @@ PAGE_PERMISSIONS = {
     # The HOD's copy of the approval letter. Same document as the applicant's and
     # the Dean's, but reachable under the HOD's own key.
     'hod.leave_letter': (HOD,),
+    'hod.activity_certificates': (HOD,),
     'hod.semester_rollover': (HOD,),
     'hod.print_report': (HOD,),
     'hod.reports': (HOD,),
