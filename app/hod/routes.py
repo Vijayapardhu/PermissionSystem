@@ -27,10 +27,43 @@ from app.permissions.service import (
     hod_act_on_request,
 )
 from app.utils.roster import RosterError, parse_faculty_roster
+from app.utils.timetable_import import parse_timetable, summarize
 from app.utils.changes import diff_fields, summarise
 from app.utils.security import current_user
 
 hod_bp = Blueprint('hod', __name__, url_prefix='/hod')
+
+
+@hod_bp.route('/semester-rollover', methods=['GET', 'POST'])
+@permission_required('hod.semester_rollover')
+def semester_rollover():
+    user = current_user()
+    preview = None
+    error = None
+    if request.method == 'POST':
+        upload = request.files.get('timetable_file')
+        if not upload or not upload.filename:
+            error = 'Choose a timetable export file.'
+        else:
+            try:
+                content = upload.read().decode('utf-8', errors='replace')
+                rows = parse_timetable(content)
+                if not rows:
+                    error = 'No timetable rows could be parsed from the file.'
+                else:
+                    preview = summarize(rows)
+                    preview['academic_year'] = (request.form.get('academic_year') or '').strip()
+                    preview['semester'] = (request.form.get('semester') or '').strip()
+            except Exception as exc:  # noqa: BLE001
+                error = f'Could not parse file: {exc}'
+    return render_template(
+        'hod/semester_rollover.html',
+        user=user,
+        preview=preview,
+        error=error,
+        semesters=['1-1', '1-2', '2-1', '2-2', '3-1', '3-2', '4-1', '4-2'],
+    )
+
 
 
 def _parse(value, default=None):

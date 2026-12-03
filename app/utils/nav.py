@@ -55,6 +55,7 @@ HOD_NAV = [
     _item('hod.leave_queue', 'bi-calendar2-check', 'Leave Approvals', 'Faculty Leave'),
 
     _item('hod.classes', 'bi-people', 'Classes', 'Academic'),
+    _item('hod.semester_rollover', 'bi-calendar2-week', 'Semester Rollover', 'Academic'),
     _item('hod.events', 'bi-trophy', 'Events', 'Academic'),
     _item('hod.print_report', 'bi-printer', 'Daily Report', 'Academic'),
 
