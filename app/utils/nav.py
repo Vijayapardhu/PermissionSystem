@@ -23,7 +23,7 @@ LECTURER_NAV = [
     _item('faculty.classwork', 'bi-journal-check', 'Classwork', 'Teaching'),
 
     _item('faculty.proctor_students', 'bi-person-check', 'Proctor Students', 'Proctoring'),
-    _item('faculty.certificates', 'bi-award', 'Certificates', 'Proctoring'),
+    _item('faculty.certificates', 'bi-award', 'Certificates', 'Teaching'),
 
     # Leave and the substitutions it creates. "My Leave" is where an applicant
     # works, and the inbox is where they answer, so both sit under one heading --
