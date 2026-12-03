@@ -269,6 +269,14 @@ def _register_template_helpers(app: Flask) -> None:
         # Filtered through the page grants rather than the raw role list, so the
         # sidebar can only offer a page the route behind it will actually serve.
         items = visible_nav(user.role.value) if user else []
+        # Only assigned coordinators see Activity Certificates.
+        if user and user.role.value == 'LECTURER':
+            from app.models.activity_events import ActivityEventModel
+            coord_ids = {e.coordinator_id for e in ActivityEventModel.list_all()}
+            if user.id not in coord_ids:
+                items = [i for i in items
+                         if not (i.get('endpoint') == 'faculty.certificates'
+                                 and i.get('args', {}).get('scope') == 'activity')]
         return {
             'APP_NAME': app.config['APP_NAME'],
             'UNIVERSITY_NAME': app.config['UNIVERSITY_NAME'],
