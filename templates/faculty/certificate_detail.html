@@ -20,10 +20,18 @@
     </p>
   </div>
   <div class="page-head__actions">
+    <button type="button" class="btn btn-outline-primary btn-pill"
+            data-bs-toggle="modal" data-bs-target="#editCertificateModal">
+      <i class="bi bi-pencil"></i> Edit
+    </button>
     <a href="{{ url_for('faculty.export_certificates', requirement_id=requirement.id) }}"
        class="btn btn-success btn-pill">
       <i class="bi bi-file-earmark-excel"></i> Download List Excel
     </a>
+    <button type="button" class="btn btn-outline-danger btn-pill"
+            data-bs-toggle="modal" data-bs-target="#deleteCertificateModal">
+      <i class="bi bi-trash"></i> Delete
+    </button>
     <a href="{{ url_for('faculty.certificates') }}"
        class="btn btn-outline-secondary btn-pill">
       <i class="bi bi-arrow-left"></i> All Certificates
@@ -128,25 +136,36 @@
   {% endif %}
 </div>
 
-<div class="row g-3">
-  <div class="col-12 col-lg-7">
-    <div class="card-au">
-      <div class="card-au__head">
-        <h2 class="card-au__title"><i class="bi bi-pencil-square"></i> Edit Certificate</h2>
-      </div>
-      <div class="card-au__body">
-        <form method="post"
-              action="{{ url_for('faculty.update_certificate', requirement_id=requirement.id) }}">
-          {{ csrf_field() }}
+<div class="modal fade" id="editCertificateModal" tabindex="-1"
+     aria-labelledby="editCertificateModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <form method="post"
+            action="{{ url_for('faculty.update_certificate', requirement_id=requirement.id) }}">
+        {{ csrf_field() }}
+        <div class="modal-header">
+          <div>
+            <h2 class="modal-title fs-5" id="editCertificateModalLabel">
+              Edit certificate
+            </h2>
+            <div class="form-text">
+              {{ requirement.group_label }} &middot; {{ requirement.semester_label }}
+            </div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"
+                  aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
           <div class="mb-3">
-            <label for="title" class="form-label">Certificate name</label>
-            <input class="form-control" id="title" name="title" required
+            <label for="edit-title" class="form-label">Certificate name</label>
+            <input class="form-control" id="edit-title" name="title" required
                    minlength="3" maxlength="120" value="{{ requirement.title }}">
           </div>
           <div class="row g-2 mb-3">
             <div class="col-6">
-              <label for="semester" class="form-label">Semester</label>
-              <select class="form-select" id="semester" name="semester" required>
+              <label for="edit-semester" class="form-label">Semester</label>
+              <select class="form-select" id="edit-semester" name="semester"
+                      required>
                 {% for semester in semesters %}
                 <option value="{{ semester }}"
                         {{ 'selected' if semester == requirement.semester }}>
@@ -156,72 +175,85 @@
               </select>
             </div>
             <div class="col-6">
-              <label for="due_date" class="form-label">Due date</label>
-              <input type="date" class="form-control" id="due_date" name="due_date"
+              <label for="edit-due-date" class="form-label">Due date</label>
+              <input type="date" class="form-control" id="edit-due-date"
+                     name="due_date"
                      value="{{ requirement.due_date.strftime('%Y-%m-%d') if requirement.due_date else '' }}">
             </div>
           </div>
-          <div class="mb-3">
-            <label for="instructions" class="form-label">Instructions</label>
-            <textarea class="form-control" id="instructions" name="instructions"
-                      rows="3" maxlength="2000">{{ requirement.instructions or '' }}</textarea>
+          <div class="mb-0">
+            <label for="edit-instructions" class="form-label">Instructions</label>
+            <textarea class="form-control" id="edit-instructions"
+                      name="instructions" rows="3"
+                      maxlength="2000">{{ requirement.instructions or '' }}</textarea>
+            <div class="form-text">
+              Clearing the due date keeps the certificate open indefinitely.
+              Moving it forward reopens a closed round.
+            </div>
           </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary btn-pill"
+                  data-bs-dismiss="modal">Cancel</button>
           <button type="submit" class="btn btn-primary btn-pill">
             <i class="bi bi-check-lg"></i> Save changes
           </button>
-          <div class="form-text mt-2">
-            Clearing the due date keeps the certificate open indefinitely.
-            Moving it forward reopens a closed round.
-          </div>
-        </form>
-      </div>
+        </div>
+      </form>
     </div>
   </div>
+</div>
 
-  <div class="col-12 col-lg-5">
-    <div class="card-au">
-      <div class="card-au__head">
-        <h2 class="card-au__title"><i class="bi bi-award"></i> Round Details</h2>
+<div class="modal fade" id="deleteCertificateModal" tabindex="-1"
+     aria-labelledby="deleteCertificateModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      {% if requirement.submitted_count %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="deleteCertificateModalLabel">
+          Delete certificate
+        </h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"
+                aria-label="Close"></button>
       </div>
-      <div class="card-au__body">
-        <dl class="definition mb-0">
-          <dt>Proctor list</dt>
-          <dd>{{ requirement.group_label }}</dd>
-          <dt>Semester</dt>
-          <dd>{{ requirement.semester }}</dd>
-          <dt>Academic year</dt>
-          <dd>{{ requirement.academic_year or '—' }}</dd>
-          <dt>Due</dt>
-          <dd>{{ requirement.due_label }}</dd>
-          <dt>Created</dt>
-          <dd>{{ requirement.created_at.strftime('%d %b %Y') if requirement.created_at else '—' }}</dd>
-        </dl>
-
-        <hr class="my-3">
-
-        <h3 class="card-au__title fs-6"><i class="bi bi-trash"></i> Delete certificate</h3>
-        {% if requirement.submitted_count %}
-          <p class="small text-muted mb-0">
-            This round already has {{ requirement.submitted_count }}
-            submission{{ '' if requirement.submitted_count == 1 else 's' }},
-            so it is kept as the record. Delete is only available before the
-            first upload.
-          </p>
-        {% else %}
-          <p class="small text-muted">
+      <div class="modal-body">
+        <p class="mb-0">
+          This certificate already has {{ requirement.submitted_count }}
+          submission{{ '' if requirement.submitted_count == 1 else 's' }}, so it
+          is kept as the record for this semester. Delete is only available
+          before the first upload.
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary btn-pill"
+                data-bs-dismiss="modal">Close</button>
+      </div>
+      {% else %}
+      <form method="post"
+            action="{{ url_for('faculty.delete_certificate', requirement_id=requirement.id) }}">
+        {{ csrf_field() }}
+        <div class="modal-header">
+          <h2 class="modal-title fs-5" id="deleteCertificateModalLabel">
+            Delete certificate
+          </h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"
+                  aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <p class="mb-0">
             Removes the certificate from every student's page. Nothing has been
             uploaded yet, so no files are lost.
           </p>
-          <form method="post"
-                action="{{ url_for('faculty.delete_certificate', requirement_id=requirement.id) }}"
-                onsubmit="return confirm('Delete this certificate?');">
-            {{ csrf_field() }}
-            <button type="submit" class="btn btn-outline-danger btn-pill">
-              <i class="bi bi-trash"></i> Delete this certificate
-            </button>
-          </form>
-        {% endif %}
-      </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary btn-pill"
+                  data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-danger btn-pill">
+            <i class="bi bi-trash"></i> Delete certificate
+          </button>
+        </div>
+      </form>
+      {% endif %}
     </div>
   </div>
 </div>

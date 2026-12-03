@@ -133,6 +133,7 @@ PAGE_PERMISSIONS = {
     'faculty.update_certificate': STAFF,
     'faculty.delete_certificate': STAFF,
     'faculty.export_certificates': STAFF,
+    'faculty.export_all_certificates': STAFF,
     'faculty.download_certificate': STAFF,
 
     # Faculty leave and class adjustment. Staff only -- a student has no leave to

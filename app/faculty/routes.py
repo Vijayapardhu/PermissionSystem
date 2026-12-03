@@ -78,7 +78,9 @@ from app.permissions.service import (
     ValidationError, act_on_request, parse_date, student_can_view,
 )
 from app.utils.changes import diff_fields, summarise
-from app.utils.certificate_export import build_certificate_workbook
+from app.utils.certificate_export import (
+    build_certificate_workbook, build_overall_certificate_workbook,
+)
 from app.utils.files import UploadError, fetch_proof
 from app.utils.qr import letter_qr
 from app.utils.roster import RosterError, parse_roster
@@ -908,13 +910,23 @@ def certificates():
     groups = ClassModel.find_for_faculty(user.id, kind=KIND_PROCTOR)
     requirements = CertificateModel.find_for_faculty(user.id)
 
+    # A list can carry several certificates, so counting each round's roster
+    # would count the same students again. The page's "Students" tile is the
+    # number of distinct students across the lists the lecturer proctors.
+    group_strengths = {}
+    for requirement in requirements:
+        group_strengths[requirement.group_id] = max(
+            group_strengths.get(requirement.group_id, 0),
+            requirement.group_members,
+        )
+
     return render_template(
         'faculty/certificates.html',
         user=user,
         groups=groups,
         requirements=requirements,
         semesters=SEMESTERS,
-        total_students=sum(r.group_members for r in requirements),
+        total_students=sum(group_strengths.values()),
         total_submitted=sum(r.submitted_count for r in requirements),
         total_missing=sum(r.missing_count for r in requirements),
     )
@@ -1100,6 +1112,48 @@ def export_certificates(requirement_id: int):
     filename = (f'{safe_name}-certificates-{safe_semester or "semester"}-'
                 f'{date.today():%Y%m%d}.xlsx')
 
+    return send_file(
+        workbook,
+        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        as_attachment=True,
+        download_name=filename,
+    )
+
+
+@faculty_bp.route('/certificates/export-all')
+@permission_required('faculty.export_certificates')
+def export_all_certificates():
+    user = current_user()
+    requirements = CertificateModel.find_for_faculty(user.id)
+    if not requirements:
+        flash('Create a certificate before downloading the overall list.',
+              'info')
+        return redirect(url_for('faculty.certificates'))
+
+    groups = ClassModel.find_for_faculty(user.id, kind=KIND_PROCTOR)
+    requirements_by_group = {}
+    for requirement in requirements:
+        requirements_by_group.setdefault(requirement.group_id, []).append(
+            requirement)
+
+    groups = [group for group in groups
+              if requirements_by_group.get(group.id)]
+    groups.sort(key=lambda group: ((group.name or '').casefold(), group.id))
+
+    proctors = {}
+    for group in groups:
+        if group.faculty_id not in proctors:
+            proctors[group.faculty_id] = UserModel.find_by_id(group.faculty_id)
+
+    rosters = {
+        requirement.id: CertificateModel.roster(requirement)
+        for requirement in requirements
+    }
+    workbook = build_overall_certificate_workbook(
+        groups, requirements_by_group, rosters, proctors,
+    )
+
+    filename = f'certificates-overall-{date.today():%Y%m%d}.xlsx'
     return send_file(
         workbook,
         mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

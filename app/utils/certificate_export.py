@@ -6,11 +6,16 @@ how many certificates each student has submitted. The header block carries the
 proctor's name and contact details plus the list strength, so the sheet can be
 filed or printed without opening the portal.
 
+The overall export uses the same sheet once per proctor list, so a lecturer who
+proctors more than one list gets a workbook cut by list title instead of one
+wide table with unrelated students mixed together.
+
 Submitted is green and missing is red, as the college asked. Times New Roman
 throughout keeps the printed sheet consistent with the department's other
 records.
 """
 
+import re
 from datetime import datetime
 from io import BytesIO
 
@@ -42,6 +47,9 @@ BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
 CENTER = Alignment(horizontal='center', vertical='center', wrap_text=True)
 LEFT = Alignment(horizontal='left', vertical='center')
 
+SHEET_TITLE_MAX = 31
+SHEET_TITLE_BAD = re.compile(r'[\[\]:*?/\\]')
+
 
 def build_certificate_workbook(requirements, rosters, group=None, proctor=None,
                                generated_at=None) -> BytesIO:
@@ -56,7 +64,41 @@ def build_certificate_workbook(requirements, rosters, group=None, proctor=None,
     workbook = Workbook()
     sheet = workbook.active
     sheet.title = 'Certificates'
+    _write_sheet(sheet, requirements, rosters, group, proctor, generated_at)
+    return _payload(workbook)
 
+
+def build_overall_certificate_workbook(groups, requirements_by_group, rosters,
+                                       proctors, generated_at=None) -> BytesIO:
+    """Build one workbook with a sheet per proctor list.
+
+    A lecturer who proctors one list gets the same single-sheet report as the
+    per-list download. More than one list is divided by list title, because a
+    combined table would put students from different lists into one roll order.
+    Lists without certificates are skipped.
+    """
+    workbook = Workbook()
+    workbook.remove(workbook.active)
+
+    generated_at = generated_at or datetime.now()
+    used_titles = set()
+    for group in groups:
+        requirements = requirements_by_group.get(group.id) or []
+        if not requirements:
+            continue
+        sheet = workbook.create_sheet(_sheet_title(group, used_titles))
+        _write_sheet(sheet, requirements, rosters, group,
+                     proctors.get(group.faculty_id), generated_at)
+
+    if not workbook.sheetnames:
+        sheet = workbook.create_sheet('Certificates')
+        _write_sheet(sheet, [], {}, None, None, generated_at)
+
+    return _payload(workbook)
+
+
+def _write_sheet(sheet, requirements, rosters, group, proctor, generated_at):
+    """Write the report table and header block onto one worksheet."""
     generated_at = generated_at or datetime.now()
     ordered = sorted(requirements, key=lambda r: (str(r.created_at or ''), r.id))
 
@@ -117,10 +159,34 @@ def build_certificate_workbook(requirements, rosters, group=None, proctor=None,
     sheet.page_setup.fitToWidth = 1
     sheet.page_setup.fitToHeight = 0
 
+
+def _payload(workbook) -> BytesIO:
     payload = BytesIO()
     workbook.save(payload)
     payload.seek(0)
     return payload
+
+
+def _sheet_title(group, used_titles):
+    """A stable, unique Excel sheet name built from the proctor list title."""
+    name = (group.name or 'Proctor list').strip()
+    section = (getattr(group, 'section_code', '') or '').strip()
+
+    if section:
+        suffix = f' - {section}'
+        name = f'{name[:SHEET_TITLE_MAX - len(suffix)]}{suffix}'
+    else:
+        name = name[:SHEET_TITLE_MAX]
+
+    name = SHEET_TITLE_BAD.sub('-', name).strip() or 'Proctor list'
+    candidate = name
+    index = 2
+    while candidate.casefold() in used_titles:
+        suffix = f' ({index})'
+        candidate = f'{name[:SHEET_TITLE_MAX - len(suffix)]}{suffix}'
+        index += 1
+    used_titles.add(candidate.casefold())
+    return candidate
 
 
 def _student_rows(requirements, rosters):
@@ -230,4 +296,4 @@ def _widths(sheet, widths):
         sheet.column_dimensions[get_column_letter(index)].width = width
 
 
-__all__ = ['build_certificate_workbook']
+__all__ = ['build_certificate_workbook', 'build_overall_certificate_workbook']

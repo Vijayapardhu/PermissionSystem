@@ -316,6 +316,13 @@ check('  -> shows the submitted student', 'CERT001' in body)
 check('  -> shows the missing student', 'CERT002' in body)
 check('  -> counts one submitted and one missing',
       '1 of 2 submitted' in body, 'count line missing')
+check('  -> no Round Details panel', 'Round Details' not in body)
+check('  -> edit opens in a dialog',
+      'id="editCertificateModal"' in body
+      and 'data-bs-target="#editCertificateModal"' in body)
+check('  -> delete opens in a dialog',
+      'id="deleteCertificateModal"' in body
+      and 'data-bs-target="#deleteCertificateModal"' in body)
 
 extra = CertificateModel.create_for_groups(
     [group_a], faculty.id, f'Cloud Certificate {suffix}',
@@ -379,6 +386,37 @@ check('  -> table uses Times New Roman',
       and sheet['B11'].font.name == 'Times New Roman',
       (sheet['D10'].font.name, sheet['D11'].font.name,
        sheet['B11'].font.name))
+
+response = faculty_client.get('/faculty/certificates/export-all')
+check('overall Excel export downloads', response.status_code == 200,
+      f'got {response.status_code}')
+overall = load_workbook(io.BytesIO(response.data))
+check('  -> splits the workbook by proctor list',
+      overall.sheetnames == [
+          f'{group_a.name} - {group_a.section_code}',
+          f'{group_b.name} - {group_b.section_code}',
+      ], overall.sheetnames)
+
+sheet_a = overall[overall.sheetnames[0]]
+headers_a = [sheet_a.cell(row=10, column=column).value
+             for column in range(1, 7)]
+check('  -> the first list keeps both certificate columns',
+      headers_a == ['S.No', 'Roll Number', 'Name', title,
+                    extra.title, 'Total Submitted'],
+      headers_a)
+
+sheet_b = overall[overall.sheetnames[1]]
+headers_b = [sheet_b.cell(row=10, column=column).value
+             for column in range(1, 6)]
+check('  -> the other list gets its own headcount and columns',
+      headers_b == ['S.No', 'Roll Number', 'Name', title,
+                    'Total Submitted'],
+      headers_b)
+check('  -> each sheet carries its own list strength',
+      sheet_a.cell(row=6, column=2).value == 2
+      and sheet_b.cell(row=6, column=2).value == 2,
+      (sheet_a.cell(row=6, column=2).value,
+       sheet_b.cell(row=6, column=2).value))
 
 CertificateModel.delete(extra.id)
 
@@ -488,6 +526,17 @@ response = faculty_client.get('/faculty/certificates')
 body = text(response)
 check('faculty sidebar links to Certificates',
       '/faculty/certificates' in body)
+check('certificates page offers the overall export',
+      'Download Overall Excel' in body
+      and '/faculty/certificates/export-all' in body)
+
+response = faculty_client.get('/faculty/certificates/export-all')
+one_list = load_workbook(io.BytesIO(response.data))
+check('overall export with one list stays a single sheet',
+      one_list.sheetnames == [
+          f'{group_a.name} - {group_a.section_code}',
+      ], one_list.sheetnames)
+
 response = student_client.get('/student/dashboard')
 body = text(response)
 check('student sidebar links to Certificates',
@@ -502,6 +551,7 @@ with app.test_request_context():
         'faculty.certificates', 'faculty.create_certificates',
         'faculty.certificate_detail', 'faculty.update_certificate',
         'faculty.delete_certificate', 'faculty.export_certificates',
+        'faculty.export_all_certificates',
         'faculty.download_certificate',
     }
     check('every certificate endpoint is registered',
@@ -516,6 +566,7 @@ with app.test_request_context():
         'faculty.update_certificate': {'requirement_id': 1},
         'faculty.delete_certificate': {'requirement_id': 1},
         'faculty.export_certificates': {'requirement_id': 1},
+        'faculty.export_all_certificates': {},
         'faculty.download_certificate': {'submission_id': 1},
     }
     for endpoint, args in url_args.items():

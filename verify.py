@@ -92,6 +92,7 @@ with app.test_request_context():
         'faculty.certificates', 'faculty.create_certificates',
         'faculty.certificate_detail', 'faculty.update_certificate',
         'faculty.delete_certificate', 'faculty.export_certificates',
+        'faculty.export_all_certificates',
         'faculty.download_certificate',
         'hod.dashboard', 'hod.print_report',
     }
@@ -1215,6 +1216,7 @@ for _page in ('student.certificates', 'student.upload_certificate',
 for _page in ('faculty.certificates', 'faculty.create_certificates',
               'faculty.certificate_detail', 'faculty.update_certificate',
               'faculty.delete_certificate', 'faculty.export_certificates',
+              'faculty.export_all_certificates',
               'faculty.download_certificate'):
     check(f'a lecturer may open {_page}', page_allows(_page, _Role.LECTURER))
     check(f'a student may not open {_page}',

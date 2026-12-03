@@ -12,6 +12,12 @@
     </p>
   </div>
   <div class="page-head__actions">
+    {% if requirements %}
+    <a href="{{ url_for('faculty.export_all_certificates') }}"
+       class="btn btn-success btn-pill">
+      <i class="bi bi-file-earmark-excel"></i> Download Overall Excel
+    </a>
+    {% endif %}
     <a href="{{ url_for('faculty.proctor_students') }}"
        class="btn btn-outline-secondary btn-pill">
       <i class="bi bi-person-check"></i> Proctor Students
@@ -102,10 +108,11 @@
       </div>
       <div class="table-foot">
         <span>
-          The Excel export lists every student on the proctor list, with one
-          column per certificate for that semester. Submitted is green and
-          missing is red. Create the same certificate on several lists at once
-          by ticking more than one.
+          The list export carries one proctor list. The overall export puts
+          each proctor list on its own sheet when you have more than one, with
+          every certificate as a column. Submitted is green and missing is red.
+          Create the same certificate on several lists at once by ticking more
+          than one.
         </span>
       </div>
       {% else %}
