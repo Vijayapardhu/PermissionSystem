@@ -63,4 +63,15 @@
     {% endif %}
   </div>
 </div>
+
+<div class="card-au">
+  <div class="card-au__head"><h2 class="card-au__title"><i class="bi bi-clock-history"></i> Audit trail</h2></div>
+  <div class="card-au__body">
+    {% if audit %}
+    <ul class="mb-0 small">
+      {% for a in audit %}<li>{{ a.actor_name }} &middot; {{ a.action }} &middot; {{ a.detail }}</li>{% endfor %}
+    </ul>
+    {% else %}<p class="text-muted mb-0">No activity yet.</p>{% endif %}
+  </div>
+</div>
 {% endblock %}

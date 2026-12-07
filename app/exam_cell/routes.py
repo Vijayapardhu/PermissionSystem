@@ -5,6 +5,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
 from app.models import UserRole
 from app.models.exam import ExamModel
+from app.models.exam_audit import log_action
 from app.models.user import UserModel
 from app.permissions.pages import permission_required
 from app.utils.email import _send
@@ -51,6 +52,7 @@ def create_exam():
             request.form.get('academic_year', ''),
         )
         flash('Exam created. Allocate students and assign invigilators.', 'success')
+        log_action(current_user(), 'create', exam_id, subject)
         return redirect(url_for('exam_cell.exam_detail', exam_id=exam_id))
     return redirect(url_for('exam_cell.dashboard'))
 
@@ -64,8 +66,10 @@ def exam_detail(exam_id):
         return redirect(url_for('exam_cell.dashboard'))
     lecturers = UserModel.get_lecturers()
     ranges = ExamModel.room_ranges(exam)
+    from app.models.exam_audit import list_for_exam
     return render_template('exam_cell/exam_detail.html', exam=exam,
-                           ranges=ranges, lecturers=lecturers)
+                           ranges=ranges, lecturers=lecturers,
+                           audit=list_for_exam(exam_id))
 
 
 @exam_cell_bp.route('/exams/<int:exam_id>/allocate', methods=['POST'])
@@ -91,6 +95,7 @@ def allocate(exam_id):
         flash(f'Allocated {total_capacity} students. {unallocated} students could not fit in the selected rooms.', 'warning')
     else:
         flash('Students allocated by roll order.', 'success')
+    log_action(current_user(), 'allocate', exam_id, str(len(specs)) + ' rooms')
     return redirect(url_for('exam_cell.exam_detail', exam_id=exam_id))
 
 
@@ -115,6 +120,7 @@ def assign_invigilator(exam_id):
         exam.invigilators[room] = fid
         ExamModel.save(exam)
         flash('Invigilator assigned.', 'success')
+        log_action(current_user(), 'assign', exam_id, f'{room}:{fid}')
     return redirect(url_for('exam_cell.exam_detail', exam_id=exam_id))
 
 
@@ -147,6 +153,7 @@ def finalize(exam_id):
     exam.email_log.append({'sent': sent})
     ExamModel.save(exam)
     flash(f'Exam finalized. {sent} email(s) sent.', 'success')
+    log_action(current_user(), 'finalize', exam_id, f'{sent} emails')
     return redirect(url_for('exam_cell.exam_detail', exam_id=exam_id))
 
 @exam_cell_bp.route('/exams/<int:exam_id>/seating.xlsx')
