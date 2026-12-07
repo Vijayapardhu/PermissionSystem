@@ -9,6 +9,7 @@
   </div>
   <div class="page-head__actions">
     <a class="btn btn-outline-secondary btn-pill" href="{{ url_for('exam_cell.dashboard') }}">Back</a>
+    <a class="btn btn-outline-primary btn-pill" href="{{ url_for('exam_cell.seating_export', exam_id=exam.id) }}"><i class="bi bi-file-earmark-excel"></i> Seating Excel</a>
     {% if exam.status != 'finalized' %}
     <form method="post" action="{{ url_for('exam_cell.finalize', exam_id=exam.id) }}" onsubmit="return confirm('Finalize and email invigilators?');">
       {{ csrf_field() }}

@@ -264,6 +264,7 @@ PAGE_PERMISSIONS = {
 
     'exam_cell.dashboard': (EXAM_CELL,),
     'exam_cell.exam_detail': (EXAM_CELL,),
+    'exam_cell.seating_export': (EXAM_CELL,),
     'exam_cell.allocate': (EXAM_CELL,),
     'exam_cell.finalize': (EXAM_CELL,),
     'student.exams': (STUDENT,),    'exam_cell.create_exam': (EXAM_CELL,),

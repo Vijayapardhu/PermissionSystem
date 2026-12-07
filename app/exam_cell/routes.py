@@ -1,4 +1,7 @@
 from flask import Blueprint, flash, redirect, render_template, request, url_for
+from io import BytesIO
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
 from app.models import UserRole
 from app.models.exam import ExamModel
@@ -82,7 +85,16 @@ def assign_invigilator(exam_id):
     room = request.form.get('room', '')
     faculty_id = request.form.get('faculty_id', '')
     if room and faculty_id.isdigit():
-        exam.invigilators[room] = int(faculty_id)
+        fid = int(faculty_id)
+        for other in ExamModel.list_all():
+            if other.id == exam.id:
+                continue
+            if (other.exam_date == exam.exam_date
+                    and other.session == exam.session
+                    and fid in other.invigilators.values()):
+                flash('That faculty is already invigilating this session.', 'danger')
+                return redirect(url_for('exam_cell.exam_detail', exam_id=exam_id))
+        exam.invigilators[room] = fid
         ExamModel.save(exam)
         flash('Invigilator assigned.', 'success')
     return redirect(url_for('exam_cell.exam_detail', exam_id=exam_id))
@@ -116,3 +128,50 @@ def finalize(exam_id):
     ExamModel.save(exam)
     flash(f'Exam finalized. {sent} email(s) sent.', 'success')
     return redirect(url_for('exam_cell.exam_detail', exam_id=exam_id))
+
+@exam_cell_bp.route('/exams/<int:exam_id>/seating.xlsx')
+@permission_required('exam_cell.exam_detail')
+def seating_export(exam_id):
+    exam = ExamModel.find_by_id(exam_id)
+    if not exam:
+        return redirect(url_for('exam_cell.dashboard'))
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Seating'
+    thin = Side(style='thin', color='000000')
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+    head_fill = PatternFill('solid', fgColor='1F4E79')
+    head_font = Font(name='Times New Roman', bold=True, color='FFFFFF')
+    ws.merge_cells('A1:E1')
+    ws['A1'] = 'ADITYA UNIVERSITY'
+    ws['A1'].font = Font(name='Times New Roman', bold=True, size=14)
+    ws['A1'].alignment = Alignment(horizontal='center')
+    ws.merge_cells('A2:E2')
+    ws['A2'] = f'{exam.subject} - {exam.exam_type} - {exam.exam_date} - {exam.session}'
+    ws['A2'].font = Font(name='Times New Roman', bold=True, size=11)
+    ws['A2'].alignment = Alignment(horizontal='center')
+    headers = ['S.No', 'Roll Numbers From', 'Roll Numbers To', 'Room No', 'Total']
+    for col, h in enumerate(headers, 1):
+        c = ws.cell(row=4, column=col, value=h)
+        c.font = head_font
+        c.fill = head_fill
+        c.border = border
+        c.alignment = Alignment(horizontal='center', vertical='center')
+    for i, r in enumerate(ExamModel.room_ranges(exam), 1):
+        row = 4 + i
+        vals = [i, r['from'], r['to'], r['room'], r['total']]
+        for col, v in enumerate(vals, 1):
+            c = ws.cell(row=row, column=col, value=v)
+            c.font = Font(name='Times New Roman', size=11)
+            c.border = border
+            c.alignment = Alignment(horizontal='center' if col != 2 else 'left')
+    widths = [6, 22, 22, 14, 8]
+    for i, w in enumerate(widths, 1):
+        ws.column_dimensions[chr(64 + i)].width = w
+    out = BytesIO()
+    wb.save(out)
+    out.seek(0)
+    from flask import send_file
+    return send_file(out, as_attachment=True,
+                     download_name=f'seating-{exam.id}.xlsx',
+                     mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
