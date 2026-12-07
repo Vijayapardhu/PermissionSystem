@@ -424,6 +424,31 @@ def upload_certificate(requirement_id: int):
     return redirect(back)
 
 
+@student_bp.route('/proofs/<int:proof_id>/download')
+@permission_required('student.download_proof')
+def download_proof(proof_id: int):
+    proof = ProofModel.find_by_id(proof_id)
+    if proof is None:
+        abort(404)
+    record = PermissionModel.find_by_id(proof.request_id)
+    if record is None or not student_can_view(record, current_user()):
+        abort(403)
+    try:
+        payload = fetch_proof(proof.file_path)
+    except UploadError:
+        abort(404)
+    mimetype, _ = mimetypes.guess_type(proof.original_filename)
+    response = send_file(
+        io.BytesIO(payload),
+        mimetype=mimetype or f'application/{proof.file_type}',
+        as_attachment=False,
+        download_name=proof.original_filename,
+    )
+    response.headers['X-Frame-Options'] = 'SAMEORIGIN'
+    response.headers['Content-Security-Policy'] = "frame-ancestors 'self';"
+    return response
+
+
 @student_bp.route('/certificates/submissions/<int:submission_id>/download')
 @permission_required('student.download_certificate')
 def download_certificate(submission_id: int):

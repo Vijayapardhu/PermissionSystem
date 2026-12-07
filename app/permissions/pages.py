@@ -85,6 +85,7 @@ PAGE_PERMISSIONS = {
     'student.certificates': (STUDENT,),
     'student.upload_certificate': (STUDENT,),
     'student.download_certificate': (STUDENT,),
+    'student.download_proof': (STUDENT,),
 
     # ---- Faculty ----
     'faculty.dashboard': STAFF,

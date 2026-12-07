@@ -155,7 +155,7 @@
               {{ (proof.file_size / 1024) | round(1) }} KB &middot; {{ proof.file_type|upper }}
               &middot; uploaded {{ proof.uploaded_at.strftime('%d %b %Y') }}
             </div>
-            <iframe src="{{ url_for('faculty.download_proof', proof_id=proof.id) }}"
+            <iframe src="{{ url_for('student.download_proof', proof_id=proof.id) }}#toolbar=0&navpanes=0&view=FitH"
                     class="proview mt-2"
                     title="Preview of {{ proof.original_filename }}"></iframe>
           </div>
