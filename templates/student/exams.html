@@ -1,0 +1,33 @@
+{% extends 'base.html' %}
+{% block title %}Exams &middot; {{ APP_NAME }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-head__title">Exams</h1>
+    <p class="page-head__sub">Your finalized exam schedule, room and seat.</p>
+  </div>
+</div>
+{% if not rows %}
+<div class="card-au"><div class="card-au__body"><p class="text-muted mb-0">No exams assigned yet.</p></div></div>
+{% else %}
+<div class="card-au">
+  <div class="card-au__body table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr><th>Subject</th><th>Type</th><th>Date</th><th>Session</th><th>Room</th><th>Seat</th></tr></thead>
+      <tbody>
+      {% for row in rows %}
+      <tr>
+        <td class="fw-semibold">{{ row.exam.subject }}</td>
+        <td>{{ row.exam.exam_type }}</td>
+        <td>{{ row.exam.exam_date }}</td>
+        <td>{{ row.exam.session }}</td>
+        <td>{{ row.alloc.room }}</td>
+        <td>{{ row.alloc.seat }}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

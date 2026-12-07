@@ -1,0 +1,71 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import csrf_field with context %}
+{% block title %}Exam Cell &middot; {{ APP_NAME }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-head__title">Exam Cell</h1>
+    <p class="page-head__sub">Schedule exams, allocate rooms and assign invigilators.</p>
+  </div>
+  <div class="page-head__actions">
+    <button class="btn btn-primary btn-pill" data-bs-toggle="modal" data-bs-target="#newExamModal">
+      <i class="bi bi-plus-lg"></i> New exam
+    </button>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-4"><div class="card-au p-3"><div class="text-muted small">Total exams</div><div class="fs-4 fw-semibold">{{ stats.total }}</div></div></div>
+  <div class="col-4"><div class="card-au p-3"><div class="text-muted small">Draft</div><div class="fs-4 fw-semibold">{{ stats.draft }}</div></div></div>
+  <div class="col-4"><div class="card-au p-3"><div class="text-muted small">Finalized</div><div class="fs-4 fw-semibold">{{ stats.finalized }}</div></div></div>
+</div>
+
+<div class="card-au">
+  <div class="card-au__head"><h2 class="card-au__title"><i class="bi bi-calendar-event"></i> Exams</h2></div>
+  <div class="card-au__body">
+    {% if not exams %}
+      <p class="text-muted mb-0">No exams yet.</p>
+    {% else %}
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead><tr><th>Subject</th><th>Type</th><th>Date</th><th>Session</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+        {% for exam in exams %}
+        <tr>
+          <td class="fw-semibold">{{ exam.subject }}</td>
+          <td>{{ exam.exam_type }}</td>
+          <td>{{ exam.exam_date }}</td>
+          <td>{{ exam.session }}</td>
+          <td><span class="badge {{ 'text-bg-success' if exam.status == 'finalized' else 'text-bg-secondary' }}">{{ exam.status }}</span></td>
+          <td class="text-end"><a class="btn btn-sm btn-outline-primary btn-pill" href="{{ url_for('exam_cell.exam_detail', exam_id=exam.id) }}">Open</a></td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="modal fade" id="newExamModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <form method="post" action="{{ url_for('exam_cell.create_exam') }}">
+        {{ csrf_field() }}
+        <div class="modal-header"><h5 class="modal-title">New Exam</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+        <div class="modal-body">
+          <div class="mb-2"><label class="form-label">Subject</label><input class="form-control" name="subject" required></div>
+          <div class="row g-2">
+            <div class="col-6"><label class="form-label">Type</label><select class="form-select" name="exam_type"><option value="internal">Internal</option><option value="end-sem">End Semester</option></select></div>
+            <div class="col-6"><label class="form-label">Date</label><input class="form-control" type="date" name="exam_date" required></div>
+            <div class="col-6"><label class="form-label">Session</label><input class="form-control" name="session" placeholder="09:30-12:30" required></div>
+            <div class="col-6"><label class="form-label">Semester</label><input class="form-control" name="semester" required></div>
+            <div class="col-12"><label class="form-label">Academic year</label><input class="form-control" name="academic_year" placeholder="2026-27"></div>
+          </div>
+        </div>
+        <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary btn-pill" type="submit">Create</button></div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

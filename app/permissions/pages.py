@@ -34,8 +34,9 @@ LECTURER = UserRole.LECTURER
 HOD = UserRole.HOD
 DEPUTY_HOD = UserRole.DEPUTY_HOD
 DEAN = UserRole.DEAN
+EXAM_CELL = UserRole.EXAM_CELL
 
-ALL_ROLES = (STUDENT, LECTURER, HOD, DEPUTY_HOD, DEAN)
+ALL_ROLES = (STUDENT, LECTURER, HOD, DEPUTY_HOD, DEAN, EXAM_CELL)
 STAFF = (LECTURER, HOD, DEPUTY_HOD)
 
 # Endpoints reachable without a page grant, by name.
@@ -260,6 +261,14 @@ PAGE_PERMISSIONS = {
     # the Dean's, but reachable under the HOD's own key.
     'hod.leave_letter': (HOD,),
     'hod.activity_certificates': (HOD,),
+
+    'exam_cell.dashboard': (EXAM_CELL,),
+    'exam_cell.exam_detail': (EXAM_CELL,),
+    'exam_cell.allocate': (EXAM_CELL,),
+    'exam_cell.finalize': (EXAM_CELL,),
+    'student.exams': (STUDENT,),    'exam_cell.create_exam': (EXAM_CELL,),
+    'exam_cell.assign_invigilator': (EXAM_CELL,),
+    'exam_cell.finalize_exam': (EXAM_CELL,),
     'hod.save_activity_event': (HOD,),
     'hod.delete_activity_event': (HOD,),
     'hod.semester_rollover': (HOD,),

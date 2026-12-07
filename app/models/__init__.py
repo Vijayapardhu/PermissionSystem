@@ -47,6 +47,7 @@ class UserRole(Enum):
     #: application would land in the one queue they are meant to empty. HODs are
     #: teaching staff and so are in both panels; a Dean is not.
     DEAN = 'DEAN'
+    EXAM_CELL = 'EXAM_CELL'
 
 
 class PermissionType(Enum):
@@ -230,6 +231,10 @@ class User:
     @property
     def is_dean(self) -> bool:
         return self.role == UserRole.DEAN
+
+    @property
+    def is_exam_cell(self) -> bool:
+        return self.role == UserRole.EXAM_CELL
 
     @property
     def is_deputy_hod(self) -> bool:

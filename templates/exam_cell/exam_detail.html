@@ -1,0 +1,65 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import csrf_field with context %}
+{% block title %}{{ exam.subject }} &middot; {{ APP_NAME }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-head__title">{{ exam.subject }}</h1>
+    <p class="page-head__sub">{{ exam.exam_type }} &middot; {{ exam.exam_date }} &middot; {{ exam.session }} &middot; Semester {{ exam.semester }}</p>
+  </div>
+  <div class="page-head__actions">
+    <a class="btn btn-outline-secondary btn-pill" href="{{ url_for('exam_cell.dashboard') }}">Back</a>
+    {% if exam.status != 'finalized' %}
+    <form method="post" action="{{ url_for('exam_cell.finalize', exam_id=exam.id) }}" onsubmit="return confirm('Finalize and email invigilators?');">
+      {{ csrf_field() }}
+      <button class="btn btn-success btn-pill" type="submit"><i class="bi bi-check2-circle"></i> Finalize &amp; email</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card-au mb-3">
+  <div class="card-au__head"><h2 class="card-au__title"><i class="bi bi-door-open"></i> Rooms &amp; allocation</h2></div>
+  <div class="card-au__body">
+    <form method="post" action="{{ url_for('exam_cell.allocate', exam_id=exam.id) }}">
+      {{ csrf_field() }}
+      <div class="row g-2 align-items-end">
+        <div class="col-md-5"><label class="form-label">Room name</label><input class="form-control" name="room_name" placeholder="RB-103" required></div>
+        <div class="col-md-3"><label class="form-label">Capacity</label><input class="form-control" type="number" name="room_capacity" min="1" required></div>
+        <div class="col-md-4"><button class="btn btn-primary btn-pill w-100" type="submit">Allocate by roll order</button></div>
+      </div>
+    </form>
+    {% if ranges %}
+    <div class="table-responsive mt-3">
+      <table class="table table-sm align-middle mb-0">
+        <thead><tr><th>S.No</th><th>Roll From</th><th>Roll To</th><th>Room</th><th>Total</th><th>Invigilator</th></tr></thead>
+        <tbody>
+        {% for r in ranges %}
+        <tr>
+          <td>{{ loop.index }}</td>
+          <td>{{ r['from'] }}</td>
+          <td>{{ r['to'] }}</td>
+          <td>{{ r['room'] }}</td>
+          <td>{{ r['total'] }}</td>
+          <td>
+            <form method="post" action="{{ url_for('exam_cell.assign_invigilator', exam_id=exam.id) }}" class="d-flex gap-1">
+              {{ csrf_field() }}
+              <input type="hidden" name="room" value="{{ r['room'] }}">
+              <select class="form-select form-select-sm searchable" name="faculty_id">
+                <option value="">Choose…</option>
+                {% for lect in lecturers %}
+                <option value="{{ lect.id }}" {{ 'selected' if exam.invigilators.get(r['room']) == lect.id }}>{{ lect.name }}</option>
+                {% endfor %}
+              </select>
+              <button class="btn btn-sm btn-outline-primary" type="submit">Save</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

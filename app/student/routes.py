@@ -444,3 +444,18 @@ def download_certificate(submission_id: int):
         as_attachment=False,
         download_name=submission.original_filename,
     )
+
+@student_bp.route('/exams')
+@permission_required('student.exams')
+def exams():
+    from app.models.exam import ExamModel
+    user = current_user()
+    rows = []
+    for exam in ExamModel.list_all():
+        if exam.status != 'finalized':
+            continue
+        for a in exam.allocations:
+            if a.get('student_id') == user.id:
+                rows.append({'exam': exam, 'alloc': a})
+                break
+    return render_template('student/exams.html', rows=rows)

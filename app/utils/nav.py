@@ -67,6 +67,7 @@ HOD_NAV = [
 
 STUDENT_NAV = [
     _item('student.dashboard', 'bi-speedometer2', 'Dashboard'),
+    _item('student.exams', 'bi-calendar-event', 'Exams'),
     _item('student.new_request', 'bi-plus-circle', 'New Request'),
     _item('student.requests', 'bi-journal-text', 'My Requests'),
     _item('student.classes_for_student', 'bi-people', 'My Classes'),
@@ -116,6 +117,9 @@ ROLE_NAV = {
     'DEPUTY_HOD': DEPUTY_NAV,
     'DEAN': DEAN_NAV,
     'STUDENT': STUDENT_NAV,
+    'EXAM_CELL': [
+        _item('exam_cell.dashboard', 'bi-speedometer2', 'Exam Cell', 'Exams'),
+    ],
 }
 
 # Every role that has a nav also gets the sidebar, so the shell is identical for
