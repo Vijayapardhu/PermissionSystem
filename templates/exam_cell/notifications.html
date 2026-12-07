@@ -4,80 +4,106 @@
 {% block content %}
 <div class="page-head">
   <div><h1 class="page-head__title">Notifications</h1>
-    <p class="page-head__sub">Send a web push message to students or faculty.</p></div>
-</div>
-{% if sent %}<div class="alert alert-success">Sent to {{ sent.recipients }} people &middot; {{ sent.pushed }} push delivered{% if sent.emailed %} &middot; {{ sent.emailed }} email queued{% endif %}.</div>{% endif %}
-<div class="row g-3">
-  <div class="col-lg-7">
-    <div class="card-au"><div class="card-au__body">
-      <form method="post">
-        {{ csrf_field() }}
-        <div class="mb-2"><label class="form-label">Title</label><input class="form-control" name="title" required></div>
-        <div class="mb-2"><label class="form-label">Message</label><textarea class="form-control" name="body" rows="4" required></textarea></div>
-        <div class="row g-2">
-          <div class="col-md-6"><label class="form-label">Send to</label>
-            <select class="form-select" name="audience" id="audience">
-              <option value="all_students">All students</option>
-              <option value="all_faculty">All faculty</option>
-              <option value="assigned">Assigned invigilators</option>
-              <option value="student">Specific student</option>
-              <option value="faculty">Specific faculty</option>
-              <option value="today_students">Today's exam students</option>
-              <option value="room_students">Students in a room</option>
-              <option value="exam_students">Students in an exam</option>
-            </select></div>
-          <div class="col-md-6" id="studentWrap" hidden><label class="form-label">Student</label>
-            <select class="form-select searchable" name="student_id">
-              <option value="">Search name or roll number…</option>
-              {% for s in students %}<option value="{{ s.id }}">{{ s.roll_number or '-' }} — {{ s.name }}</option>{% endfor %}
-            </select></div>
-          <div class="col-md-6" id="facultyWrap" hidden><label class="form-label">Faculty</label>
-            <select class="form-select searchable" name="faculty_id">
-              <option value="">Search name or employee id…</option>
-              {% for f in lecturers %}<option value="{{ f.id }}">{{ f.employee_code or '-' }} — {{ f.name }}</option>{% endfor %}
-            </select></div>
-          <div class="col-md-6" id="roomWrap" hidden><label class="form-label">Room</label>
-            <select class="form-select" name="room">{% for r in rooms %}<option value="{{ r.name }}">{{ r.name }}</option>{% endfor %}</select></div>
-          <div class="col-md-6" id="examWrap" hidden><label class="form-label">Exam</label>
-            <select class="form-select" name="exam_id">{% for e in exams %}<option value="{{ e.id }}">{{ e.name or e.subject }} &middot; {{ e.exam_date }}</option>{% endfor %}</select></div>
-        </div>
-        <div class="form-check my-3"><input class="form-check-input" type="checkbox" name="email" id="email"><label class="form-check-label" for="email">Also send email</label></div>
-        <button class="btn btn-primary btn-pill"><i class="bi bi-send"></i> Send notification</button>
-      </form>
-    </div></div>
+    <p class="page-head__sub">Send announcements to students and faculty, and review what was sent.</p></div>
+  <div class="page-head__actions">
+    <button class="btn btn-primary btn-pill" data-bs-toggle="modal" data-bs-target="#sendNotification"><i class="bi bi-send"></i> Send notification</button>
   </div>
-  <div class="col-lg-5"><div class="card-au"><div class="card-au__body">
-    <h2 class="card-au__title mb-2"><i class="bi bi-info-circle"></i> How it reaches people</h2>
-    <p class="text-muted small mb-0">Push appears in the browser for people who allowed notifications. Email is optional and uses the saved faculty/student address.</p>
-  </div></div></div>
 </div>
-<div class="card-au mt-3"><div class="card-au__body">
-  <h2 class="card-au__title mb-2"><i class="bi bi-clock-history"></i> Sent notifications</h2>
-  <form method="get" class="row g-2 align-items-end mb-3">
-    <div class="col-md-6"><input class="form-control form-control-sm" name="hq" value="{{ hq }}" placeholder="Search title or message"></div>
-    <div class="col-md-4"><select class="form-select form-select-sm" name="audience_filter">
-      <option value="all">All audiences</option>
-      {% for val, label in [('all_students','All students'),('all_faculty','All faculty'),('assigned','Assigned invigilators'),('student','Specific student'),('faculty','Specific faculty'),('today_students',"Today's exam students"),('room_students','Students in a room'),('exam_students','Students in an exam')] %}
-      <option value="{{ val }}" {% if audience_filter == val %}selected{% endif %}>{{ label }}</option>
-      {% endfor %}
-    </select></div>
-    <div class="col-md-2"><button class="btn btn-primary btn-sm btn-pill w-100">Filter</button></div>
+
+{% if sent %}
+<div class="row g-3 mb-3">
+  <div class="col-4"><div class="card-au p-3"><div class="text-muted small">Recipients</div><div class="fs-4 fw-semibold">{{ sent.recipients }}</div></div></div>
+  <div class="col-4"><div class="card-au p-3"><div class="text-muted small">Push delivered</div><div class="fs-4 fw-semibold">{{ sent.pushed }}</div></div></div>
+  <div class="col-4"><div class="card-au p-3"><div class="text-muted small">Emails sent</div><div class="fs-4 fw-semibold">{{ sent.emailed }}</div></div></div>
+</div>
+{% endif %}
+
+<div class="card-au">
+  <div class="card-au__head">
+    <h2 class="card-au__title"><i class="bi bi-clock-history"></i> Sent notifications</h2>
+    <span class="badge text-bg-light">{{ history|length }}</span>
+  </div>
+  <div class="card-au__body">
+    <form method="get" class="row g-2 align-items-end mb-3">
+      <div class="col-md-5"><label class="form-label">Search</label><input class="form-control form-control-sm" name="hq" value="{{ hq }}" placeholder="Title or message"></div>
+      <div class="col-md-4"><label class="form-label">Audience</label><select class="form-select form-select-sm" name="audience_filter">
+        <option value="all">All audiences</option>
+        {% for val, label in [('all_students','All students'),('all_faculty','All faculty'),('assigned','Assigned invigilators'),('student','Specific student'),('faculty','Specific faculty'),('today_students',"Today's exam students"),('room_students','Students in a room'),('exam_students','Students in an exam')] %}
+        <option value="{{ val }}" {% if audience_filter == val %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select></div>
+      <div class="col-md-3"><button class="btn btn-primary btn-sm btn-pill w-100">Apply</button></div>
+    </form>
+
+    {% if not history %}
+      <div class="text-center py-5">
+        <div class="fs-2 text-muted mb-2"><i class="bi bi-bell-slash"></i></div>
+        <p class="text-muted mb-0">No notifications sent yet.</p>
+      </div>
+    {% else %}
+    {% set labels = {'all_students':'All students','all_faculty':'All faculty','assigned':'Assigned invigilators','student':'Specific student','faculty':'Specific faculty','today_students':"Today's exam students",'room_students':'Students in a room','exam_students':'Students in an exam'} %}
+    <div class="table-responsive"><table class="table-au">
+      <thead><tr><th class="table-au__idx">S.No</th><th>Notification</th><th>Audience</th><th>Delivery</th><th>Sent</th><th class="table-au__actions"></th></tr></thead>
+      <tbody>{% for h in history %}
+        <tr>
+          <td class="table-au__idx">{{ loop.index }}</td>
+          <td class="table-au__strong">{{ h.get('title') }}<div class="text-muted small">{{ h.get('body') }}</div></td>
+          <td><span class="badge text-bg-light">{{ labels.get(h.get('audience'), h.get('audience')) }}</span></td>
+          <td class="small">{{ h.get('recipients') or 0 }} people<div class="text-muted">{{ h.get('pushed') or 0 }} push &middot; {{ h.get('emailed') or 0 }} email</div></td>
+          <td class="small">{{ h.get('created_at') or '' }}<div class="text-muted">{{ h.get('sent_by') or '' }}</div></td>
+          <td class="table-au__actions">
+            <form method="post" action="{{ url_for('exam_cell.delete_notification', notification_id=h.get('id') or h.get('doc_id')) }}" onsubmit="return confirm('Delete this notification from history?');">{{ csrf_field() }}
+              <button class="btn btn-sm btn-outline-danger btn-pill" title="Delete"><i class="bi bi-trash"></i></button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}</tbody>
+    </table></div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="modal fade" id="sendNotification" tabindex="-1"><div class="modal-dialog modal-lg"><div class="modal-content">
+  <form method="post">
+    {{ csrf_field() }}
+    <div class="modal-header"><h5 class="modal-title"><i class="bi bi-send"></i> Send notification</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <div class="mb-2"><label class="form-label">Title</label><input class="form-control" name="title" required></div>
+      <div class="mb-3"><label class="form-label">Message</label><textarea class="form-control" name="body" rows="4" required></textarea></div>
+      <div class="row g-2">
+        <div class="col-md-6"><label class="form-label">Send to</label>
+          <select class="form-select" name="audience" id="audience">
+            <option value="all_students">All students</option>
+            <option value="all_faculty">All faculty</option>
+            <option value="assigned">Assigned invigilators</option>
+            <option value="student">Specific student</option>
+            <option value="faculty">Specific faculty</option>
+            <option value="today_students">Today's exam students</option>
+            <option value="room_students">Students in a room</option>
+            <option value="exam_students">Students in an exam</option>
+          </select></div>
+        <div class="col-md-6" id="studentWrap" hidden><label class="form-label">Student</label>
+          <select class="form-select searchable" name="student_id">
+            <option value="">Search name or roll number…</option>
+            {% for s in students %}<option value="{{ s.id }}">{{ s.roll_number or '-' }} — {{ s.name }}</option>{% endfor %}
+          </select></div>
+        <div class="col-md-6" id="facultyWrap" hidden><label class="form-label">Faculty</label>
+          <select class="form-select searchable" name="faculty_id">
+            <option value="">Search name or employee id…</option>
+            {% for f in lecturers %}<option value="{{ f.id }}">{{ f.employee_code or '-' }} — {{ f.name }}</option>{% endfor %}
+          </select></div>
+        <div class="col-md-6" id="roomWrap" hidden><label class="form-label">Room</label>
+          <select class="form-select" name="room">{% for r in rooms %}<option value="{{ r.name }}">{{ r.name }}</option>{% endfor %}</select></div>
+        <div class="col-md-6" id="examWrap" hidden><label class="form-label">Exam</label>
+          <select class="form-select" name="exam_id">{% for e in exams %}<option value="{{ e.id }}">{{ e.name or e.subject }} &middot; {{ e.exam_date }}</option>{% endfor %}</select></div>
+      </div>
+      <div class="form-check mt-3"><input class="form-check-input" type="checkbox" name="email" id="email"><label class="form-check-label" for="email">Also send email</label></div>
+      <p class="text-muted small mb-0 mt-2">Push appears for people who allowed browser notifications. Email uses their saved address.</p>
+    </div>
+    <div class="modal-footer"><button type="button" class="btn btn-outline-secondary btn-pill" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary btn-pill"><i class="bi bi-send"></i> Send</button></div>
   </form>
-  {% if not history %}<p class="text-muted mb-0">No notifications sent yet.</p>{% else %}
-  <div class="table-responsive"><table class="table-au">
-    <thead><tr><th class="table-au__idx">S.No</th><th>Title</th><th>Audience</th><th>Recipients</th><th>Sent</th></tr></thead>
-    <tbody>{% for h in history %}
-      <tr>
-        <td class="table-au__idx">{{ loop.index }}</td>
-        <td class="table-au__strong">{{ h.get('title') }}<div class="text-muted small">{{ h.get('body') }}</div></td>
-        <td>{{ h.get('audience') }}</td>
-        <td>{{ h.get('recipients') }}{% if h.get('pushed') is not none %}<div class="text-muted small">{{ h.get('pushed') }} push</div>{% endif %}</td>
-        <td class="small">{{ h.get('created_at') or '' }}</td>
-      </tr>
-    {% endfor %}</tbody>
-  </table></div>
-  {% endif %}
-</div></div>
+</div></div></div>
+
 <script>
 (function () {
   var a = document.getElementById('audience');

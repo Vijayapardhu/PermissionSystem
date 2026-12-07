@@ -422,6 +422,15 @@ def bhavans():
                            q=q, status_filter=status_filter)
 
 
+@exam_cell_bp.route('/notifications/<notification_id>/delete', methods=['POST'])
+@permission_required('exam_cell.delete_notification')
+def delete_notification(notification_id):
+    from app.models.firestore import store
+    store.delete('exam_notifications', notification_id)
+    flash('Notification removed from history.', 'success')
+    return redirect(url_for('exam_cell.notifications'))
+
+
 @exam_cell_bp.route('/notifications', methods=['GET', 'POST'])
 @permission_required('exam_cell.notifications')
 def notifications():
@@ -490,6 +499,10 @@ def notifications():
             u = UserModel.find_by_id(request.form.get('faculty_id'))
             if u:
                 recipients[u.id] = u
+
+        if audience in ('student', 'faculty') and not recipients:
+            flash('Choose a specific person before sending.', 'danger')
+            return redirect(url_for('exam_cell.notifications'))
 
         pushed = 0
         emailed = 0

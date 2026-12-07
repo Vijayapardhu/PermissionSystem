@@ -25,9 +25,13 @@
             });
           });
       }).then(function (sub) {
+        var meta = document.querySelector('meta[name="csrf-token"]');
         return fetch('/push/subscribe', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': meta ? meta.getAttribute('content') : ''
+          },
           body: JSON.stringify(sub)
         });
       }).catch(function () {});

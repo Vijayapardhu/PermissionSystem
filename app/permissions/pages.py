@@ -275,6 +275,7 @@ PAGE_PERMISSIONS = {
     'exam_cell.exams': (EXAM_CELL,),
     'exam_cell.bhavans': (EXAM_CELL,),
     'exam_cell.notifications': (EXAM_CELL,),
+    'exam_cell.delete_notification': (EXAM_CELL,),
     'exam_cell.faculty': (EXAM_CELL,),
     'exam_cell.faculty_directory': (EXAM_CELL,),    'exam_cell.create_exam': (EXAM_CELL,),
     'exam_cell.assign_invigilator': (EXAM_CELL,),
