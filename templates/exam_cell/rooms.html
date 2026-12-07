@@ -13,14 +13,13 @@
   <div class="card-au__body">
     {% if not rooms %}<p class="text-muted mb-0">No rooms yet.</p>{% else %}
     <table class="table-au">
-      <thead><tr><th class="table-au__idx">S.No</th><th>Room</th><th>Building</th><th>Floor</th><th>Capacity</th><th>Status</th><th class="table-au__actions"></th></tr></thead>
+      <thead><tr><th class="table-au__idx">S.No</th><th>Room</th><th>Capacity</th><th>Status</th><th class="table-au__actions"></th></tr></thead>
       <tbody>
       {% for r in rooms %}
       <tr>
         <td class="table-au__idx">{{ loop.index }}</td>
-        <td class="table-au__strong">{{ r.name }}</td>
-        <td>{{ r.building_name }}</td>
-        <td>{{ r.floor }}</td>
+        <td class="table-au__strong">{{ r.name }}
+          <div class="text-muted small">{{ r.building_name }} &middot; Floor {{ r.floor }}</div></td>
         <td>{{ r.capacity }}</td>
         <td><span class="badge {{ 'text-bg-success' if r.is_active else 'text-bg-secondary' }}">{{ 'Active' if r.is_active else 'Off' }}</span></td>
         <td class="table-au__actions">

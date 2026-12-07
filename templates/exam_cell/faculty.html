@@ -21,13 +21,12 @@
   <p class="text-muted small">{{ people|length }} faculty</p>
   {% if not people %}<p class="text-muted mb-0">No faculty match.</p>{% else %}
   <div class="table-responsive"><table class="table-au">
-    <thead><tr><th class="table-au__idx">S.No</th><th>Name</th><th>Emp ID</th><th>Email</th><th>Phone</th><th>Duties</th></tr></thead>
+    <thead><tr><th class="table-au__idx">S.No</th><th>Faculty</th><th>Phone</th><th>Duties</th></tr></thead>
     <tbody>{% for p in people %}
       <tr>
         <td class="table-au__idx">{{ loop.index }}</td>
-        <td class="table-au__strong">{{ p.user.name }}</td>
-        <td>{{ p.user.employee_code or '-' }}</td>
-        <td>{{ p.user.email or '-' }}</td>
+        <td class="table-au__strong">{{ p.user.name }}
+          <div class="text-muted small">{{ p.user.employee_code or '-' }} &middot; {{ p.user.email or '-' }}</div></td>
         <td>{{ p.user.phone or '-' }}</td>
         <td><span class="badge {{ 'text-bg-primary' if p.duties else 'text-bg-secondary' }}">{{ p.duties }}</span></td>
       </tr>
