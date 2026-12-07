@@ -51,6 +51,33 @@
     <p class="text-muted small mb-0">Push appears in the browser for people who allowed notifications. Email is optional and uses the saved faculty/student address.</p>
   </div></div></div>
 </div>
+<div class="card-au mt-3"><div class="card-au__body">
+  <h2 class="card-au__title mb-2"><i class="bi bi-clock-history"></i> Sent notifications</h2>
+  <form method="get" class="row g-2 align-items-end mb-3">
+    <div class="col-md-6"><input class="form-control form-control-sm" name="hq" value="{{ hq }}" placeholder="Search title or message"></div>
+    <div class="col-md-4"><select class="form-select form-select-sm" name="audience_filter">
+      <option value="all">All audiences</option>
+      {% for val, label in [('all_students','All students'),('all_faculty','All faculty'),('assigned','Assigned invigilators'),('student','Specific student'),('faculty','Specific faculty'),('today_students',"Today's exam students"),('room_students','Students in a room'),('exam_students','Students in an exam')] %}
+      <option value="{{ val }}" {% if audience_filter == val %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select></div>
+    <div class="col-md-2"><button class="btn btn-primary btn-sm btn-pill w-100">Filter</button></div>
+  </form>
+  {% if not history %}<p class="text-muted mb-0">No notifications sent yet.</p>{% else %}
+  <div class="table-responsive"><table class="table-au">
+    <thead><tr><th class="table-au__idx">S.No</th><th>Title</th><th>Audience</th><th>Recipients</th><th>Sent</th></tr></thead>
+    <tbody>{% for h in history %}
+      <tr>
+        <td class="table-au__idx">{{ loop.index }}</td>
+        <td class="table-au__strong">{{ h.get('title') }}<div class="text-muted small">{{ h.get('body') }}</div></td>
+        <td>{{ h.get('audience') }}</td>
+        <td>{{ h.get('recipients') }}{% if h.get('pushed') is not none %}<div class="text-muted small">{{ h.get('pushed') }} push</div>{% endif %}</td>
+        <td class="small">{{ h.get('created_at') or '' }}</td>
+      </tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+</div></div>
 <script>
 (function () {
   var a = document.getElementById('audience');

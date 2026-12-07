@@ -7,6 +7,12 @@
   <div class="page-head__actions"><a class="btn btn-primary btn-pill" href="{{ url_for('exam_cell.dashboard') }}"><i class="bi bi-plus-lg"></i> New exam</a></div>
 </div>
 <div class="card-au"><div class="card-au__body">
+  <form method="get" class="row g-2 align-items-end mb-3">
+    <div class="col-md-5"><input class="form-control form-control-sm" name="q" value="{{ q }}" placeholder="Search exam or subject"></div>
+    <div class="col-md-3"><select class="form-select form-select-sm" name="type"><option value="all">All types</option><option value="Internal" {% if type_filter == 'Internal' %}selected{% endif %}>Internal</option><option value="External" {% if type_filter == 'External' %}selected{% endif %}>External</option></select></div>
+    <div class="col-md-3"><select class="form-select form-select-sm" name="status"><option value="all">All status</option><option value="draft" {% if status_filter == 'draft' %}selected{% endif %}>Draft</option><option value="finalized" {% if status_filter == 'finalized' %}selected{% endif %}>Finalized</option></select></div>
+    <div class="col-md-1"><button class="btn btn-primary btn-sm btn-pill w-100">Go</button></div>
+  </form>
   {% if not exams %}<p class="text-muted mb-0">No exams yet.</p>{% else %}
   <div class="table-responsive"><table class="table-au">
     <thead><tr><th class="table-au__idx">S.No</th><th>Exam</th><th>Type</th><th>Date &amp; session</th><th>Status</th><th class="table-au__actions"></th></tr></thead>

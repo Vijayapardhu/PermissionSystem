@@ -40,30 +40,39 @@ def _exam_form_context():
 @permission_required('exam_cell.dashboard')
 def dashboard():
     from app.models.exam_room import RoomModel
-    exams = ExamModel.list_all()
+    all_exams = ExamModel.list_all()
+    q = (request.args.get('q') or '').strip().lower()
+    status_filter = request.args.get('status') or 'all'
+    exams = all_exams
+    if q:
+        exams = [e for e in exams
+                 if q in (e.name or '').lower() or q in (e.subject or '').lower()]
+    if status_filter != 'all':
+        exams = [e for e in exams if e.status == status_filter]
     today = date.today().isoformat()
     rooms = RoomModel.list_all()
     assigned = set()
     duties = 0
-    for e in exams:
+    for e in all_exams:
         for fid in (e.invigilators or {}).values():
             assigned.add(fid)
             duties += 1
     stats = {
-        'total': len(exams),
-        'draft': sum(1 for e in exams if e.status == 'draft'),
-        'finalized': sum(1 for e in exams if e.status == 'finalized'),
-        'today': sum(1 for e in exams if str(e.exam_date) == today),
-        'rooms': sum(1 for r in rooms if r.is_active),
+        'total': len(all_exams),
+        'draft': sum(1 for e in all_exams if e.status == 'draft'),
+        'finalized': sum(1 for e in all_exams if e.status == 'finalized'),
+        'today': sum(1 for e in all_exams if str(e.exam_date) == today),
+        'rooms': sum(1 for r in rooms if r.is_available),
         'faculty': len(assigned),
         'duties': duties,
         'students': len(UserModel.get_students()),
     }
-    todays = [e for e in exams if str(e.exam_date) == today]
+    todays = [e for e in all_exams if str(e.exam_date) == today]
     subjects, academic_year, semester = _exam_form_context()
     return render_template('exam_cell/dashboard.html', exams=exams, stats=stats,
                            todays=todays, subjects=subjects,
-                           academic_year=academic_year, semester=semester)
+                           academic_year=academic_year, semester=semester,
+                           q=q, status_filter=status_filter)
 
 
 @exam_cell_bp.route('/exams/create', methods=['GET', 'POST'])
@@ -360,7 +369,18 @@ def faculty_directory():
 @permission_required('exam_cell.exams')
 def exams():
     items = ExamModel.list_all()
-    return render_template('exam_cell/exams.html', exams=items)
+    q = (request.args.get('q') or '').strip().lower()
+    status_filter = request.args.get('status') or 'all'
+    type_filter = request.args.get('type') or 'all'
+    if q:
+        items = [e for e in items
+                 if q in (e.name or '').lower() or q in (e.subject or '').lower()]
+    if status_filter != 'all':
+        items = [e for e in items if e.status == status_filter]
+    if type_filter != 'all':
+        items = [e for e in items if e.exam_type == type_filter]
+    return render_template('exam_cell/exams.html', exams=items, q=q,
+                           status_filter=status_filter, type_filter=type_filter)
 
 
 @exam_cell_bp.route('/bhavans', methods=['GET', 'POST'])
@@ -411,6 +431,16 @@ def notifications():
     exams_list = ExamModel.list_all()
     today = date.today().isoformat()
     sent = None
+    from app.models.firestore import store
+    history = list(store.documents('exam_notifications'))
+    qh = (request.args.get('hq') or '').strip().lower()
+    audience_filter = request.args.get('audience_filter') or 'all'
+    if qh:
+        history = [h for h in history if qh in (h.get('title') or '').lower()
+                   or qh in (h.get('body') or '').lower()]
+    if audience_filter != 'all':
+        history = [h for h in history if h.get('audience') == audience_filter]
+    history.sort(key=lambda h: str(h.get('created_at') or h.get('id') or ''), reverse=True)
     if request.method == 'POST':
         title = (request.form.get('title') or '').strip()
         body = (request.form.get('body') or '').strip()
@@ -481,4 +511,5 @@ def notifications():
     return render_template('exam_cell/notifications.html', exams=exams_list,
                            rooms=RoomModel.list_all(), sent=sent,
                            students=UserModel.get_students(),
-                           lecturers=UserModel.get_lecturers())
+                           lecturers=UserModel.get_lecturers(),
+                           history=history, hq=qh, audience_filter=audience_filter)

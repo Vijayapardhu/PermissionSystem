@@ -41,6 +41,11 @@
 <div class="card-au">
   <div class="card-au__head"><h2 class="card-au__title"><i class="bi bi-calendar-event"></i> Exams</h2></div>
   <div class="card-au__body">
+    <form method="get" class="row g-2 align-items-end mb-3">
+      <div class="col-md-6"><input class="form-control form-control-sm" name="q" value="{{ q }}" placeholder="Search exam or subject"></div>
+      <div class="col-md-4"><select class="form-select form-select-sm" name="status"><option value="all">All status</option><option value="draft" {% if status_filter == 'draft' %}selected{% endif %}>Draft</option><option value="finalized" {% if status_filter == 'finalized' %}selected{% endif %}>Finalized</option></select></div>
+      <div class="col-md-2"><button class="btn btn-primary btn-sm btn-pill w-100">Filter</button></div>
+    </form>
     {% if not exams %}
       <p class="text-muted mb-0">No exams yet.</p>
     {% else %}
