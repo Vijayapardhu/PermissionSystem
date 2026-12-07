@@ -33,12 +33,12 @@
     </form>
     {% if ranges %}
     <div class="table-responsive mt-3">
-      <table class="table table-sm align-middle mb-0">
-        <thead><tr><th>S.No</th><th>Roll From</th><th>Roll To</th><th>Room</th><th>Total</th><th>Invigilator</th></tr></thead>
+      <table class="table-au">
+        <thead><tr><th class="table-au__idx">S.No</th><th>Roll From</th><th>Roll To</th><th>Room</th><th>Total</th><th>Invigilator</th></tr></thead>
         <tbody>
         {% for r in ranges %}
         <tr>
-          <td>{{ loop.index }}</td>
+          <td class="table-au__idx">{{ loop.index }}</td>
           <td>{{ r['from'] }}</td>
           <td>{{ r['to'] }}</td>
           <td>{{ r['room'] }}</td>

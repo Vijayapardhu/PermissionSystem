@@ -12,18 +12,18 @@
 <div class="card-au">
   <div class="card-au__body">
     {% if not rooms %}<p class="text-muted mb-0">No rooms yet.</p>{% else %}
-    <table class="table table-hover align-middle mb-0">
-      <thead><tr><th>S.No</th><th>Room</th><th>Building</th><th>Floor</th><th>Capacity</th><th>Status</th><th></th></tr></thead>
+    <table class="table-au">
+      <thead><tr><th class="table-au__idx">S.No</th><th>Room</th><th>Building</th><th>Floor</th><th>Capacity</th><th>Status</th><th class="table-au__actions"></th></tr></thead>
       <tbody>
       {% for r in rooms %}
       <tr>
-        <td>{{ loop.index }}</td>
-        <td class="fw-semibold">{{ r.name }}</td>
+        <td class="table-au__idx">{{ loop.index }}</td>
+        <td class="table-au__strong">{{ r.name }}</td>
         <td>{{ r.building_name }}</td>
         <td>{{ r.floor }}</td>
         <td>{{ r.capacity }}</td>
         <td><span class="badge {{ 'text-bg-success' if r.is_active else 'text-bg-secondary' }}">{{ 'Active' if r.is_active else 'Off' }}</span></td>
-        <td class="text-end text-nowrap">
+        <td class="table-au__actions">
           <button class="btn btn-sm btn-outline-primary btn-pill" data-bs-toggle="modal" data-bs-target="#editRoom{{ r.id }}">Edit</button>
           <form method="post" class="d-inline">{{ csrf_field() }}
             <input type="hidden" name="action" value="toggle"><input type="hidden" name="room_id" value="{{ r.id }}">

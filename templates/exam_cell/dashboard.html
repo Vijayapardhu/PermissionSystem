@@ -45,19 +45,19 @@
       <p class="text-muted mb-0">No exams yet.</p>
     {% else %}
     <div class="table-responsive">
-      <table class="table table-hover align-middle mb-0">
-        <thead><tr><th>S.No</th><th>Exam</th><th>Subject</th><th>Type</th><th>Date</th><th>Session</th><th>Status</th><th></th></tr></thead>
+      <table class="table-au">
+        <thead><tr><th class="table-au__idx">S.No</th><th>Exam</th><th>Subject</th><th>Type</th><th>Date</th><th>Session</th><th>Status</th><th class="table-au__actions"></th></tr></thead>
         <tbody>
         {% for exam in exams %}
         <tr>
-          <td>{{ loop.index }}</td>
-          <td class="fw-semibold">{{ exam.name or exam.subject }}</td>
+          <td class="table-au__idx">{{ loop.index }}</td>
+          <td class="table-au__strong">{{ exam.name or exam.subject }}</td>
           <td>{{ exam.subject if exam.name else '' }}</td>
           <td>{{ exam.exam_type }}</td>
           <td>{{ exam.exam_date }}</td>
           <td>{{ exam.session }}</td>
           <td><span class="badge {{ 'text-bg-success' if exam.status == 'finalized' else 'text-bg-secondary' }}">{{ exam.status }}</span></td>
-          <td class="text-end"><a class="btn btn-sm btn-outline-primary btn-pill" href="{{ url_for('exam_cell.exam_detail', exam_id=exam.id) }}">Open</a></td>
+          <td class="table-au__actions"><a class="btn btn-sm btn-outline-primary btn-pill" href="{{ url_for('exam_cell.exam_detail', exam_id=exam.id) }}">Open</a></td>
         </tr>
         {% endfor %}
         </tbody>
