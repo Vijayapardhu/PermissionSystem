@@ -28,11 +28,12 @@
     {% else %}
     <div class="table-responsive">
       <table class="table table-hover align-middle mb-0">
-        <thead><tr><th>Subject</th><th>Type</th><th>Date</th><th>Session</th><th>Status</th><th></th></tr></thead>
+        <thead><tr><th>Exam</th><th>Subject</th><th>Type</th><th>Date</th><th>Session</th><th>Status</th><th></th></tr></thead>
         <tbody>
         {% for exam in exams %}
         <tr>
-          <td class="fw-semibold">{{ exam.subject }}</td>
+          <td class="fw-semibold">{{ exam.name or exam.subject }}</td>
+          <td>{{ exam.subject if exam.name else '' }}</td>
           <td>{{ exam.exam_type }}</td>
           <td>{{ exam.exam_date }}</td>
           <td>{{ exam.session }}</td>
@@ -54,13 +55,20 @@
         {{ csrf_field() }}
         <div class="modal-header"><h5 class="modal-title">New Exam</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
         <div class="modal-body">
-          <div class="mb-2"><label class="form-label">Subject</label><input class="form-control" name="subject" required></div>
+          <div class="mb-2"><label class="form-label">Exam name</label><input class="form-control" name="name" placeholder="Internal Exam 1" required></div>
           <div class="row g-2">
-            <div class="col-6"><label class="form-label">Type</label><select class="form-select" name="exam_type"><option value="internal">Internal</option><option value="end-sem">End Semester</option></select></div>
+            <div class="col-6"><label class="form-label">Type</label><select class="form-select" name="exam_type"><option value="Internal 1">Internal 1</option><option value="Internal 2">Internal 2</option><option value="End Semester">End Semester</option><option value="Model">Model</option></select></div>
+            <div class="col-6"><label class="form-label">Subject</label>
+              <select class="form-select" name="subject" required>
+                <option value="">Select subject</option>
+                {% for s in subjects %}<option value="{{ s.name }}">{{ s.name }} ({{ s.code }})</option>{% endfor %}
+              </select>
+            </div>
             <div class="col-6"><label class="form-label">Date</label><input class="form-control" type="date" name="exam_date" required></div>
-            <div class="col-6"><label class="form-label">Session</label><input class="form-control" name="session" placeholder="09:30-12:30" required></div>
-            <div class="col-6"><label class="form-label">Semester</label><input class="form-control" name="semester" required></div>
-            <div class="col-12"><label class="form-label">Academic year</label><input class="form-control" name="academic_year" placeholder="2026-27"></div>
+            <div class="col-3"><label class="form-label">Start</label><input class="form-control" type="time" name="session_start" required></div>
+            <div class="col-3"><label class="form-label">End</label><input class="form-control" type="time" name="session_end" required></div>
+            <div class="col-6"><label class="form-label">Semester</label><input class="form-control" name="semester" value="{{ semester }}" required></div>
+            <div class="col-6"><label class="form-label">Academic year</label><input class="form-control" name="academic_year" value="{{ academic_year }}" placeholder="2026-27"></div>
           </div>
         </div>
         <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary btn-pill" type="submit">Create</button></div>

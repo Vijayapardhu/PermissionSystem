@@ -16,6 +16,7 @@ class Exam:
     session: str
     semester: str
     academic_year: str = ''
+    name: str = ''
     status: str = 'draft'
     rooms: list = field(default_factory=list)
     allocations: list = field(default_factory=list)
@@ -27,9 +28,10 @@ class ExamModel:
     COLLECTION = 'exams'
 
     @staticmethod
-    def create(subject, exam_type, exam_date, session, semester, academic_year=''):
+    def create(subject, exam_type, exam_date, session, semester, academic_year='', name=''):
         doc_id = store.next_id(ExamModel.COLLECTION)
         store.insert(ExamModel.COLLECTION, {
+            'name': (name or '').strip(),
             'subject': subject.strip(),
             'exam_type': exam_type,
             'exam_date': exam_date,
@@ -51,6 +53,7 @@ class ExamModel:
             return None
         return Exam(
             id=exam_id,
+            name=row.get('name', ''),
             subject=row.get('subject', ''),
             exam_type=row.get('exam_type', ''),
             exam_date=row.get('exam_date', ''),
@@ -70,7 +73,8 @@ class ExamModel:
         for row in store.documents(ExamModel.COLLECTION):
             out.append(Exam(
                 id=row.get('id') or row.get('doc_id'),
-                subject=row.get('subject', ''),
+                name=row.get('name', ''),
+            subject=row.get('subject', ''),
                 exam_type=row.get('exam_type', ''),
                 exam_date=row.get('exam_date', ''),
                 session=row.get('session', ''),
@@ -88,6 +92,7 @@ class ExamModel:
     @staticmethod
     def save(exam):
         store.update(ExamModel.COLLECTION, exam.id, {
+            'name': exam.name,
             'subject': exam.subject,
             'exam_type': exam.exam_type,
             'exam_date': exam.exam_date,

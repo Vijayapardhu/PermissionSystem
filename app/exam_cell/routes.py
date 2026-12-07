@@ -15,6 +15,26 @@ from app.utils.security import current_user
 exam_cell_bp = Blueprint('exam_cell', __name__, url_prefix='/exam-cell')
 
 
+def _exam_form_context():
+    from app.models.firestore import store
+    seen = {}
+    for row in store.documents('section_courses'):
+        code = (row.get('course_code') or '').strip()
+        name = (row.get('course_name') or '').strip()
+        if name and code and code not in seen:
+            seen[code] = name
+    subjects = [{'code': c, 'name': n} for c, n in sorted(seen.items(), key=lambda x: x[1])]
+
+    term = store.get('settings', 'current_term') or {}
+    academic_year = term.get('academic_year') or ''
+    semester = term.get('semester') or ''
+    if not academic_year:
+        years = [r.get('academic_year') for r in store.documents('class_groups')
+                 if r.get('academic_year')]
+        academic_year = max(years) if years else ''
+    return subjects, academic_year, semester
+
+
 @exam_cell_bp.route('/')
 @permission_required('exam_cell.dashboard')
 def dashboard():
@@ -24,7 +44,10 @@ def dashboard():
         'draft': sum(1 for e in exams if e.status == 'draft'),
         'finalized': sum(1 for e in exams if e.status == 'finalized'),
     }
-    return render_template('exam_cell/dashboard.html', exams=exams, stats=stats)
+    subjects, academic_year, semester = _exam_form_context()
+    return render_template('exam_cell/dashboard.html', exams=exams, stats=stats,
+                           subjects=subjects, academic_year=academic_year,
+                           semester=semester)
 
 
 @exam_cell_bp.route('/exams/create', methods=['GET', 'POST'])
@@ -33,9 +56,12 @@ def create_exam():
     if request.method == 'POST':
         subject = (request.form.get('subject') or '').strip()
         exam_date = request.form.get('exam_date') or ''
-        session = request.form.get('session') or ''
+        start = (request.form.get('session_start') or '').strip()
+        end = (request.form.get('session_end') or '').strip()
+        session = f'{start}-{end}' if start and end else (request.form.get('session') or '').strip()
+        name = (request.form.get('name') or '').strip()
         if not subject or not exam_date or not session:
-            flash('Subject, date and session are required.', 'danger')
+            flash('Exam name, subject, date and session are required.', 'danger')
             return redirect(url_for('exam_cell.dashboard'))
         for existing in ExamModel.list_all():
             if (existing.subject.lower() == subject.lower()
@@ -50,6 +76,7 @@ def create_exam():
             session,
             request.form.get('semester', ''),
             request.form.get('academic_year', ''),
+            name=name,
         )
         flash('Exam created. Allocate students and assign invigilators.', 'success')
         log_action(current_user(), 'create', exam_id, subject)

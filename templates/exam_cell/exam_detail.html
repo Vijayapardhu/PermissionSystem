@@ -1,11 +1,11 @@
 {% extends 'base.html' %}
 {% from '_macros.html' import csrf_field with context %}
-{% block title %}{{ exam.subject }} &middot; {{ APP_NAME }}{% endblock %}
+{% block title %}{{ exam.name or exam.subject }} &middot; {{ APP_NAME }}{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
-    <h1 class="page-head__title">{{ exam.subject }}</h1>
-    <p class="page-head__sub">{{ exam.exam_type }} &middot; {{ exam.exam_date }} &middot; {{ exam.session }} &middot; Semester {{ exam.semester }}</p>
+    <h1 class="page-head__title">{{ exam.name or exam.subject }}</h1>
+    <p class="page-head__sub">{{ exam.subject if exam.name else '' }} {{ '· ' if exam.name else '' }}{{ exam.exam_type }} &middot; {{ exam.exam_date }} &middot; {{ exam.session }} &middot; Semester {{ exam.semester }}</p>
   </div>
   <div class="page-head__actions">
     <a class="btn btn-outline-secondary btn-pill" href="{{ url_for('exam_cell.dashboard') }}">Back</a>
