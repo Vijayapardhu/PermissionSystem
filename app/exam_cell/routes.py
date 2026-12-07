@@ -30,11 +30,23 @@ def dashboard():
 @permission_required('exam_cell.create_exam')
 def create_exam():
     if request.method == 'POST':
+        subject = (request.form.get('subject') or '').strip()
+        exam_date = request.form.get('exam_date') or ''
+        session = request.form.get('session') or ''
+        if not subject or not exam_date or not session:
+            flash('Subject, date and session are required.', 'danger')
+            return redirect(url_for('exam_cell.dashboard'))
+        for existing in ExamModel.list_all():
+            if (existing.subject.lower() == subject.lower()
+                    and existing.exam_date == exam_date
+                    and existing.session == session):
+                flash('An exam with this subject, date and session already exists.', 'danger')
+                return redirect(url_for('exam_cell.dashboard'))
         exam_id = ExamModel.create(
-            request.form.get('subject', ''),
+            subject,
             request.form.get('exam_type', 'internal'),
-            request.form.get('exam_date', ''),
-            request.form.get('session', ''),
+            exam_date,
+            session,
             request.form.get('semester', ''),
             request.form.get('academic_year', ''),
         )
@@ -73,7 +85,12 @@ def allocate(exam_id):
         flash('Add at least one room with capacity.', 'danger')
         return redirect(url_for('exam_cell.exam_detail', exam_id=exam_id))
     ExamModel.allocate(exam, specs)
-    flash('Students allocated by roll order.', 'success')
+    total_capacity = sum(s['capacity'] for s in specs)
+    unallocated = max(0, len(UserModel.get_students()) - total_capacity)
+    if unallocated:
+        flash(f'Allocated {total_capacity} students. {unallocated} students could not fit in the selected rooms.', 'warning')
+    else:
+        flash('Students allocated by roll order.', 'success')
     return redirect(url_for('exam_cell.exam_detail', exam_id=exam_id))
 
 

@@ -1,0 +1,35 @@
+{% extends 'base.html' %}
+{% block title %}Invigilation &middot; {{ APP_NAME }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-head__title">Invigilation</h1>
+    <p class="page-head__sub">Your assigned exam rooms and student lists.</p>
+  </div>
+</div>
+{% if not duties %}
+<div class="card-au"><div class="card-au__body"><p class="text-muted mb-0">No invigilation duties assigned yet.</p></div></div>
+{% else %}
+{% for duty in duties %}
+<div class="card-au mb-3">
+  <div class="card-au__head">
+    <h2 class="card-au__title"><i class="bi bi-clipboard-check"></i> {{ duty.exam.subject }} &middot; {{ duty.room }}</h2>
+    <span class="badge text-bg-primary">{{ duty.exam.exam_date }} · {{ duty.exam.session }}</span>
+  </div>
+  <div class="card-au__body">
+    <p class="text-muted small mb-2">{{ duty.students|length }} students in this room.</p>
+    <div class="table-responsive">
+      <table class="table table-sm align-middle mb-0">
+        <thead><tr><th>Seat</th><th>Roll Number</th><th>Name</th></tr></thead>
+        <tbody>
+        {% for s in duty.students %}
+        <tr><td>{{ s.seat }}</td><td>{{ s.roll_number }}</td><td>{{ s.name }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endfor %}
+{% endif %}
+{% endblock %}

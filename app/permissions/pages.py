@@ -269,6 +269,7 @@ PAGE_PERMISSIONS = {
     'exam_cell.allocate': (EXAM_CELL,),
     'exam_cell.finalize': (EXAM_CELL,),
     'student.exams': (STUDENT,),
+    'faculty.invigilation': STAFF,
     'push.subscribe': ALL_ROLES,    'exam_cell.create_exam': (EXAM_CELL,),
     'exam_cell.assign_invigilator': (EXAM_CELL,),
     'exam_cell.finalize_exam': (EXAM_CELL,),

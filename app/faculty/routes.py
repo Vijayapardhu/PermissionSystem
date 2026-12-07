@@ -2770,3 +2770,20 @@ def respond_objection(objection_id: int):
         flash(f'Objection overruled. Request #{record.id} is refused.', 'success')
 
     return redirect(url_for('faculty.request_detail', request_id=record.id))
+
+@faculty_bp.route('/invigilation')
+@permission_required('faculty.invigilation')
+def invigilation():
+    from app.models.exam import ExamModel
+    user = current_user()
+    duties = []
+    for exam in ExamModel.list_all():
+        if exam.status != 'finalized':
+            continue
+        for room, fid in exam.invigilators.items():
+            if fid != user.id:
+                continue
+            students = [a for a in exam.allocations if a.get('room') == room]
+            students.sort(key=lambda a: a.get('seat') or 0)
+            duties.append({'exam': exam, 'room': room, 'students': students})
+    return render_template('faculty/invigilation.html', duties=duties)

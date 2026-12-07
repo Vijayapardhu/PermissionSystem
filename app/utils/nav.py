@@ -26,6 +26,7 @@ LECTURER_NAV = [
           scope='teaching'),
     _item('faculty.certificates', 'bi-award', 'Activity Certificates', 'Teaching',
           scope='activity'),
+    _item('faculty.invigilation', 'bi-clipboard-check', 'Invigilation', 'Teaching'),
 
     _item('faculty.proctor_students', 'bi-person-check', 'Proctor Students', 'Proctoring'),
     _item('faculty.certificates', 'bi-award', 'Certificates', 'Proctoring',
