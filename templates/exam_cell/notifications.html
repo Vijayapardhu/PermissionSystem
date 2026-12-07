@@ -20,9 +20,21 @@
               <option value="all_students">All students</option>
               <option value="all_faculty">All faculty</option>
               <option value="assigned">Assigned invigilators</option>
+              <option value="student">Specific student</option>
+              <option value="faculty">Specific faculty</option>
               <option value="today_students">Today's exam students</option>
               <option value="room_students">Students in a room</option>
               <option value="exam_students">Students in an exam</option>
+            </select></div>
+          <div class="col-md-6" id="studentWrap" hidden><label class="form-label">Student</label>
+            <select class="form-select searchable" name="student_id">
+              <option value="">Search name or roll number…</option>
+              {% for s in students %}<option value="{{ s.id }}">{{ s.roll_number or '-' }} — {{ s.name }}</option>{% endfor %}
+            </select></div>
+          <div class="col-md-6" id="facultyWrap" hidden><label class="form-label">Faculty</label>
+            <select class="form-select searchable" name="faculty_id">
+              <option value="">Search name or employee id…</option>
+              {% for f in lecturers %}<option value="{{ f.id }}">{{ f.employee_code or '-' }} — {{ f.name }}</option>{% endfor %}
             </select></div>
           <div class="col-md-6" id="roomWrap" hidden><label class="form-label">Room</label>
             <select class="form-select" name="room">{% for r in rooms %}<option value="{{ r.name }}">{{ r.name }}</option>{% endfor %}</select></div>
@@ -45,6 +57,8 @@
   function sync() {
     document.getElementById('roomWrap').hidden = a.value !== 'room_students';
     document.getElementById('examWrap').hidden = a.value !== 'exam_students';
+    document.getElementById('studentWrap').hidden = a.value !== 'student';
+    document.getElementById('facultyWrap').hidden = a.value !== 'faculty';
   }
   a.addEventListener('change', sync); sync();
 })();

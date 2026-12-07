@@ -313,8 +313,24 @@ def rooms():
         except ValueError as exc:
             flash(str(exc), 'danger')
         return redirect(url_for('exam_cell.rooms'))
-    return render_template('exam_cell/rooms.html', rooms=RoomModel.list_all(),
-                           bhavans=BhavanModel.list_all(active_only=True))
+    q = (request.args.get('q') or '').strip().lower()
+    bhavan_filter = (request.args.get('bhavan') or '').strip().upper()
+    status_filter = request.args.get('status') or 'all'
+    rows = RoomModel.list_all()
+    if q:
+        rows = [r for r in rows
+                if q in r.name.lower() or q in r.building_name.lower()]
+    if bhavan_filter:
+        rows = [r for r in rows if r.building_code == bhavan_filter]
+    if status_filter == 'active':
+        rows = [r for r in rows if r.is_available]
+    elif status_filter == 'off':
+        rows = [r for r in rows if not r.is_available]
+    return render_template('exam_cell/rooms.html', rooms=rows,
+                           bhavans=BhavanModel.list_all(active_only=True),
+                           all_bhavans=BhavanModel.list_all(),
+                           q=q, bhavan_filter=bhavan_filter,
+                           status_filter=status_filter)
 
 
 @exam_cell_bp.route('/faculty')
@@ -373,7 +389,17 @@ def bhavans():
         except ValueError as exc:
             flash(str(exc), 'danger')
         return redirect(url_for('exam_cell.bhavans'))
-    return render_template('exam_cell/bhavans.html', bhavans=BhavanModel.list_all())
+    q = (request.args.get('q') or '').strip().lower()
+    status_filter = request.args.get('status') or 'all'
+    rows = BhavanModel.list_all()
+    if q:
+        rows = [b for b in rows if q in b.name.lower() or q in b.code.lower()]
+    if status_filter == 'active':
+        rows = [b for b in rows if b.is_active]
+    elif status_filter == 'off':
+        rows = [b for b in rows if not b.is_active]
+    return render_template('exam_cell/bhavans.html', bhavans=rows,
+                           q=q, status_filter=status_filter)
 
 
 @exam_cell_bp.route('/notifications', methods=['GET', 'POST'])
@@ -426,6 +452,14 @@ def notifications():
             for u in UserModel.get_students():
                 if u.id in ids:
                     recipients[u.id] = u
+        elif audience == 'student':
+            u = UserModel.find_by_id(request.form.get('student_id'))
+            if u:
+                recipients[u.id] = u
+        elif audience == 'faculty':
+            u = UserModel.find_by_id(request.form.get('faculty_id'))
+            if u:
+                recipients[u.id] = u
 
         pushed = 0
         emailed = 0
@@ -445,4 +479,6 @@ def notifications():
         sent = {'recipients': len(recipients), 'pushed': pushed, 'emailed': emailed}
         flash(f'Notification sent to {len(recipients)} people.', 'success')
     return render_template('exam_cell/notifications.html', exams=exams_list,
-                           rooms=RoomModel.list_all(), sent=sent)
+                           rooms=RoomModel.list_all(), sent=sent,
+                           students=UserModel.get_students(),
+                           lecturers=UserModel.get_lecturers())

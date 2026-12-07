@@ -24,6 +24,11 @@ class ExamRoom:
     building_name: str = ''
     floor: int = 0
     room_number: str = ''
+    bhavan_active: bool = True
+
+    @property
+    def is_available(self):
+        return self.is_active and self.bhavan_active
 
 
 def _parse(name):
@@ -40,6 +45,7 @@ def _parse(name):
 def _from_row(row):
     name = row.get('name', '')
     code, bname, floor, room_no = _parse(name)
+    bhavan = BhavanModel.by_code(code)
     return ExamRoom(
         id=row.get('id') or row.get('doc_id'),
         name=name,
@@ -49,6 +55,7 @@ def _from_row(row):
         building_name=row.get('building_name') or bname,
         floor=int(row.get('floor') or floor or 0),
         room_number=row.get('room_number') or room_no,
+        bhavan_active=bool(bhavan.is_active) if bhavan else True,
     )
 
 

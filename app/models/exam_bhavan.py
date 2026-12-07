@@ -106,8 +106,16 @@ class BhavanModel:
     @staticmethod
     def toggle(bhavan_id):
         row = BhavanModel.find(bhavan_id)
-        if row:
-            store.update(COLLECTION, bhavan_id, {'is_active': not row.is_active})
+        if not row:
+            return
+        new_state = not row.is_active
+        store.update(COLLECTION, bhavan_id, {'is_active': new_state})
+        if not new_state:
+            for room in store.documents('exam_rooms'):
+                code = room.get('building_code')
+                if code == row.code or (room.get('name') or '').upper().startswith(row.code + '-'):
+                    store.update('exam_rooms', room.get('id') or room.get('doc_id'),
+                                 {'is_active': False})
 
     @staticmethod
     def delete(bhavan_id):

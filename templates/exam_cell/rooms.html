@@ -4,11 +4,19 @@
 {% block content %}
 <div class="page-head">
   <div><h1 class="page-head__title">Exam Rooms</h1>
-    <p class="page-head__sub">RB-101 = Raman Bhavan, floor 1, room 01. JWB-112 = James Watt Bhavan, floor 1, room 12.</p></div>
+    <p class="page-head__sub">RB-101 = Ramanujan Bhavan, floor 1, room 01. JWB-112 = James Watt Bhavan, floor 1, room 12.</p></div>
   <div class="page-head__actions">
     <button class="btn btn-primary btn-pill" data-bs-toggle="modal" data-bs-target="#addRoom"><i class="bi bi-plus-lg"></i> Add room</button>
   </div>
 </div>
+<div class="card-au mb-3"><div class="card-au__body">
+  <form method="get" class="row g-2 align-items-end">
+    <div class="col-md-4"><label class="form-label">Search</label><input class="form-control" name="q" value="{{ q }}" placeholder="Room or bhavan"></div>
+    <div class="col-md-3"><label class="form-label">Bhavan</label><select class="form-select" name="bhavan"><option value="">All bhavans</option>{% for b in all_bhavans %}<option value="{{ b.code }}" {% if bhavan_filter == b.code %}selected{% endif %}>{{ b.name }} ({{ b.code }})</option>{% endfor %}</select></div>
+    <div class="col-md-3"><label class="form-label">Status</label><select class="form-select" name="status"><option value="all" {% if status_filter == 'all' %}selected{% endif %}>All</option><option value="active" {% if status_filter == 'active' %}selected{% endif %}>Active</option><option value="off" {% if status_filter == 'off' %}selected{% endif %}>Off</option></select></div>
+    <div class="col-md-2"><button class="btn btn-primary btn-pill w-100">Apply</button></div>
+  </form>
+</div></div>
 <div class="card-au">
   <div class="card-au__body">
     {% if not rooms %}<p class="text-muted mb-0">No rooms yet.</p>{% else %}
@@ -21,12 +29,12 @@
         <td class="table-au__strong">{{ r.name }}
           <div class="text-muted small">{{ r.building_name }} &middot; Floor {{ r.floor }}</div></td>
         <td>{{ r.capacity }}</td>
-        <td><span class="badge {{ 'text-bg-success' if r.is_active else 'text-bg-secondary' }}">{{ 'Active' if r.is_active else 'Off' }}</span></td>
+        <td><span class="badge {{ 'text-bg-success' if r.is_available else 'text-bg-secondary' }}">{{ 'Active' if r.is_available else ('Bhavan off' if not r.bhavan_active else 'Off') }}</span></td>
         <td class="table-au__actions">
           <button class="btn btn-sm btn-outline-primary btn-pill" data-bs-toggle="modal" data-bs-target="#editRoom{{ r.id }}">Edit</button>
           <form method="post" class="d-inline">{{ csrf_field() }}
             <input type="hidden" name="action" value="toggle"><input type="hidden" name="room_id" value="{{ r.id }}">
-            <button class="btn btn-sm btn-outline-secondary btn-pill">{{ 'Turn off' if r.is_active else 'Turn on' }}</button>
+            <button class="btn btn-sm btn-outline-secondary btn-pill" {% if not r.bhavan_active %}disabled title="Turn the bhavan on first"{% endif %}>{{ 'Turn off' if r.is_active else 'Turn on' }}</button>
           </form>
           <form method="post" class="d-inline" onsubmit="return confirm('Delete {{ r.name }}?');">{{ csrf_field() }}
             <input type="hidden" name="action" value="delete"><input type="hidden" name="room_id" value="{{ r.id }}">
@@ -59,19 +67,32 @@
     <div class="modal-body">
       <div class="row g-2">
         <div class="col-6"><label class="form-label">Bhavan</label>
-          <select class="form-select" name="building_code" required>
-            {% for b in bhavans %}<option value="{{ b.code }}">{{ b.name }} ({{ b.code }})</option>{% endfor %}
+          <select class="form-select" name="building_code" id="bhavanSelect" required>
+            {% for b in bhavans %}<option value="{{ b.code }}" data-floors="{{ b.floors }}">{{ b.name }} ({{ b.code }})</option>{% endfor %}
           </select></div>
         <div class="col-3"><label class="form-label">Floor</label>
-          <select class="form-select" name="floor" required>
-            {% for i in range(1, 7) %}<option value="{{ i }}">{{ i }}</option>{% endfor %}
-          </select></div>
+          <select class="form-select" name="floor" id="floorSelect" required></select></div>
         <div class="col-3"><label class="form-label">Room no.</label><input class="form-control" type="number" min="1" name="room_number" placeholder="01" required></div>
         <div class="col-6"><label class="form-label">Capacity</label><input class="form-control" type="number" min="1" name="capacity" required></div>
       </div>
-      <div class="form-text">RB + floor 1 + room 1 = RB-101.</div>
+      <div class="form-text">RB + floor 1 + room 1 = RB-101. Floors come from the selected bhavan.</div>
     </div>
     <div class="modal-footer"><button class="btn btn-primary btn-pill">Add</button></div>
   </form>
 </div></div></div>
+<script>
+  (function () {
+    var b = document.getElementById('bhavanSelect');
+    var f = document.getElementById('floorSelect');
+    function sync() {
+      var n = parseInt(b.selectedOptions[0].dataset.floors || 1, 10);
+      f.innerHTML = '';
+      for (var i = 1; i <= n; i++) {
+        var o = document.createElement('option');
+        o.value = i; o.textContent = i; f.appendChild(o);
+      }
+    }
+    b.addEventListener('change', sync); sync();
+  })();
+</script>
 {% endblock %}
