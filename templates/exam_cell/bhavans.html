@@ -1,0 +1,58 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import csrf_field with context %}
+{% block title %}Bhavans &middot; {{ APP_NAME }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1 class="page-head__title">Bhavans</h1>
+    <p class="page-head__sub">Buildings used by the exam cell. The shortcut prefixes every room code.</p></div>
+  <div class="page-head__actions">
+    <button class="btn btn-primary btn-pill" data-bs-toggle="modal" data-bs-target="#addBhavan"><i class="bi bi-plus-lg"></i> Add bhavan</button>
+  </div>
+</div>
+<div class="card-au"><div class="card-au__body">
+  {% if not bhavans %}<p class="text-muted mb-0">No bhavans yet.</p>{% else %}
+  <table class="table-au">
+    <thead><tr><th class="table-au__idx">S.No</th><th>Bhavan</th><th>Shortcut</th><th>Floors</th><th>Status</th><th class="table-au__actions"></th></tr></thead>
+    <tbody>{% for b in bhavans %}
+      <tr>
+        <td class="table-au__idx">{{ loop.index }}</td>
+        <td class="table-au__strong">{{ b.name }}</td>
+        <td><span class="badge text-bg-primary">{{ b.code }}</span></td>
+        <td>{{ b.floors }}</td>
+        <td><span class="badge {{ 'text-bg-success' if b.is_active else 'text-bg-secondary' }}">{{ 'Active' if b.is_active else 'Off' }}</span></td>
+        <td class="table-au__actions">
+          <button class="btn btn-sm btn-outline-primary btn-pill" data-bs-toggle="modal" data-bs-target="#editBhavan{{ b.id }}">Edit</button>
+          <form method="post" class="d-inline">{{ csrf_field() }}<input type="hidden" name="action" value="toggle"><input type="hidden" name="bhavan_id" value="{{ b.id }}"><button class="btn btn-sm btn-outline-secondary btn-pill">{{ 'Turn off' if b.is_active else 'Turn on' }}</button></form>
+          <form method="post" class="d-inline" onsubmit="return confirm('Delete {{ b.name }}?');">{{ csrf_field() }}<input type="hidden" name="action" value="delete"><input type="hidden" name="bhavan_id" value="{{ b.id }}"><button class="btn btn-sm btn-outline-danger btn-pill">Delete</button></form>
+        </td>
+      </tr>
+    {% endfor %}</tbody>
+  </table>
+  {% endif %}
+</div></div>
+{% for b in bhavans %}
+<div class="modal fade" id="editBhavan{{ b.id }}" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <form method="post">{{ csrf_field() }}<input type="hidden" name="action" value="update"><input type="hidden" name="bhavan_id" value="{{ b.id }}">
+    <div class="modal-header"><h5 class="modal-title">Edit {{ b.name }}</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <div class="mb-2"><label class="form-label">Bhavan name</label><input class="form-control" name="name" value="{{ b.name }}" required></div>
+      <div class="row g-2"><div class="col-6"><label class="form-label">Shortcut</label><input class="form-control" name="code" value="{{ b.code }}" required></div>
+        <div class="col-6"><label class="form-label">Floors</label><input class="form-control" type="number" min="1" name="floors" value="{{ b.floors }}" required></div></div>
+      <div class="form-check mt-2"><input class="form-check-input" type="checkbox" name="is_active" {% if b.is_active %}checked{% endif %}><label class="form-check-label">Active</label></div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-primary btn-pill">Save</button></div>
+  </form>
+</div></div></div>
+{% endfor %}
+<div class="modal fade" id="addBhavan" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <form method="post">{{ csrf_field() }}<input type="hidden" name="action" value="create">
+    <div class="modal-header"><h5 class="modal-title">Add bhavan</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <div class="mb-2"><label class="form-label">Bhavan name</label><input class="form-control" name="name" placeholder="James Watt Bhavan" required></div>
+      <div class="row g-2"><div class="col-6"><label class="form-label">Shortcut</label><input class="form-control" name="code" placeholder="JWB" required></div>
+        <div class="col-6"><label class="form-label">Floors</label><input class="form-control" type="number" min="1" name="floors" value="1" required></div></div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-primary btn-pill">Add</button></div>
+  </form>
+</div></div></div>
+{% endblock %}

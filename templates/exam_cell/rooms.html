@@ -57,8 +57,19 @@
   <form method="post">{{ csrf_field() }}<input type="hidden" name="action" value="create">
     <div class="modal-header"><h5 class="modal-title">Add room</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
     <div class="modal-body">
-      <div class="mb-2"><label class="form-label">Room code</label><input class="form-control" name="name" placeholder="RB-101" required></div>
-      <div class="mb-2"><label class="form-label">Capacity</label><input class="form-control" type="number" min="1" name="capacity" required></div>
+      <div class="row g-2">
+        <div class="col-6"><label class="form-label">Bhavan</label>
+          <select class="form-select" name="building_code" required>
+            {% for b in bhavans %}<option value="{{ b.code }}">{{ b.name }} ({{ b.code }})</option>{% endfor %}
+          </select></div>
+        <div class="col-3"><label class="form-label">Floor</label>
+          <select class="form-select" name="floor" required>
+            {% for i in range(1, 7) %}<option value="{{ i }}">{{ i }}</option>{% endfor %}
+          </select></div>
+        <div class="col-3"><label class="form-label">Room no.</label><input class="form-control" type="number" min="1" name="room_number" placeholder="01" required></div>
+        <div class="col-6"><label class="form-label">Capacity</label><input class="form-control" type="number" min="1" name="capacity" required></div>
+      </div>
+      <div class="form-text">RB + floor 1 + room 1 = RB-101.</div>
     </div>
     <div class="modal-footer"><button class="btn btn-primary btn-pill">Add</button></div>
   </form>

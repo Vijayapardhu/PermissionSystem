@@ -252,11 +252,16 @@ def seating_export(exam_id):
 @permission_required('exam_cell.rooms')
 def rooms():
     from app.models.exam_room import RoomModel
+    from app.models.exam_bhavan import BhavanModel
+    BhavanModel.ensure_defaults()
     if request.method == 'POST':
         action = request.form.get('action', 'create')
         try:
             if action == 'create':
-                RoomModel.create(request.form.get('name'), request.form.get('capacity'))
+                RoomModel.create_from_parts(request.form.get('building_code'),
+                                            request.form.get('floor'),
+                                            request.form.get('room_number'),
+                                            request.form.get('capacity'))
                 flash('Room added.', 'success')
             elif action == 'update':
                 RoomModel.update(request.form.get('room_id'), request.form.get('name'),
@@ -272,7 +277,8 @@ def rooms():
         except ValueError as exc:
             flash(str(exc), 'danger')
         return redirect(url_for('exam_cell.rooms'))
-    return render_template('exam_cell/rooms.html', rooms=RoomModel.list_all())
+    return render_template('exam_cell/rooms.html', rooms=RoomModel.list_all(),
+                           bhavans=BhavanModel.list_all(active_only=True))
 
 
 @exam_cell_bp.route('/faculty')
@@ -297,3 +303,110 @@ def faculty_directory():
     people.sort(key=lambda p: (-p['duties'], p['user'].name or ''))
     return render_template('exam_cell/faculty.html', people=people, q=q,
                            only_assigned=only_assigned)
+
+@exam_cell_bp.route('/exams')
+@permission_required('exam_cell.exams')
+def exams():
+    items = ExamModel.list_all()
+    return render_template('exam_cell/exams.html', exams=items)
+
+
+@exam_cell_bp.route('/bhavans', methods=['GET', 'POST'])
+@permission_required('exam_cell.bhavans')
+def bhavans():
+    from app.models.exam_bhavan import BhavanModel
+    BhavanModel.ensure_defaults()
+    if request.method == 'POST':
+        action = request.form.get('action', 'create')
+        try:
+            if action == 'create':
+                BhavanModel.create(request.form.get('name'), request.form.get('code'),
+                                   request.form.get('floors'))
+                flash('Bhavan added.', 'success')
+            elif action == 'update':
+                BhavanModel.update(request.form.get('bhavan_id'), request.form.get('name'),
+                                   request.form.get('code'), request.form.get('floors'),
+                                   request.form.get('is_active') == 'on')
+                flash('Bhavan updated.', 'success')
+            elif action == 'toggle':
+                BhavanModel.toggle(request.form.get('bhavan_id'))
+                flash('Bhavan availability changed.', 'success')
+            elif action == 'delete':
+                BhavanModel.delete(request.form.get('bhavan_id'))
+                flash('Bhavan deleted.', 'success')
+        except ValueError as exc:
+            flash(str(exc), 'danger')
+        return redirect(url_for('exam_cell.bhavans'))
+    return render_template('exam_cell/bhavans.html', bhavans=BhavanModel.list_all())
+
+
+@exam_cell_bp.route('/notifications', methods=['GET', 'POST'])
+@permission_required('exam_cell.notifications')
+def notifications():
+    from app.models.exam_room import RoomModel
+    from app.utils.push import send_to_user
+    from app.utils.email import _send
+    exams_list = ExamModel.list_all()
+    today = date.today().isoformat()
+    sent = None
+    if request.method == 'POST':
+        title = (request.form.get('title') or '').strip()
+        body = (request.form.get('body') or '').strip()
+        audience = request.form.get('audience') or 'all_students'
+        room = request.form.get('room') or ''
+        exam_id = request.form.get('exam_id') or ''
+        also_email = request.form.get('email') == 'on'
+        if not title or not body:
+            flash('Title and message are required.', 'danger')
+            return redirect(url_for('exam_cell.notifications'))
+
+        recipients = {}
+        if audience == 'all_students':
+            for u in UserModel.get_students():
+                recipients[u.id] = u
+        elif audience == 'all_faculty':
+            for u in UserModel.get_lecturers():
+                recipients[u.id] = u
+        elif audience == 'assigned':
+            ids = {fid for e in exams_list for fid in (e.invigilators or {}).values()}
+            for u in UserModel.get_lecturers():
+                if u.id in ids:
+                    recipients[u.id] = u
+        elif audience == 'today_students':
+            today_exams = [e for e in exams_list if str(e.exam_date) == today]
+            ids = {a.get('student_id') for e in today_exams for a in (e.allocations or [])}
+            for u in UserModel.get_students():
+                if u.id in ids:
+                    recipients[u.id] = u
+        elif audience == 'room_students':
+            ids = {a.get('student_id') for e in exams_list for a in (e.allocations or [])
+                   if a.get('room') == room}
+            for u in UserModel.get_students():
+                if u.id in ids:
+                    recipients[u.id] = u
+        elif audience == 'exam_students':
+            match = next((e for e in exams_list if str(e.id) == str(exam_id)), None)
+            ids = {a.get('student_id') for a in (match.allocations if match else [])}
+            for u in UserModel.get_students():
+                if u.id in ids:
+                    recipients[u.id] = u
+
+        pushed = 0
+        emailed = 0
+        for uid in recipients:
+            pushed += send_to_user(uid, title, body, '/exams')
+        if also_email:
+            targets = [u.email for u in recipients.values() if u.email]
+            if targets:
+                emailed = len(targets) if _send(title, targets, body) else 0
+        from app.models.firestore import store
+        store.insert('exam_notifications', {
+            'title': title, 'body': body, 'audience': audience,
+            'room': room, 'exam_id': exam_id, 'recipients': len(recipients),
+            'pushed': pushed, 'emailed': emailed,
+            'sent_by': current_user().name if current_user() else '',
+        })
+        sent = {'recipients': len(recipients), 'pushed': pushed, 'emailed': emailed}
+        flash(f'Notification sent to {len(recipients)} people.', 'success')
+    return render_template('exam_cell/notifications.html', exams=exams_list,
+                           rooms=RoomModel.list_all(), sent=sent)

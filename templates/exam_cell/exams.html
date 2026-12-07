@@ -1,0 +1,26 @@
+{% extends 'base.html' %}
+{% block title %}Exams &middot; {{ APP_NAME }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1 class="page-head__title">Exams</h1>
+    <p class="page-head__sub">All scheduled exams. Create and manage from the dashboard.</p></div>
+  <div class="page-head__actions"><a class="btn btn-primary btn-pill" href="{{ url_for('exam_cell.dashboard') }}"><i class="bi bi-plus-lg"></i> New exam</a></div>
+</div>
+<div class="card-au"><div class="card-au__body">
+  {% if not exams %}<p class="text-muted mb-0">No exams yet.</p>{% else %}
+  <div class="table-responsive"><table class="table-au">
+    <thead><tr><th class="table-au__idx">S.No</th><th>Exam</th><th>Type</th><th>Date &amp; session</th><th>Status</th><th class="table-au__actions"></th></tr></thead>
+    <tbody>{% for exam in exams %}
+      <tr>
+        <td class="table-au__idx">{{ loop.index }}</td>
+        <td class="table-au__strong">{{ exam.name or exam.subject }}{% if exam.name %}<div class="text-muted small">{{ exam.subject }}</div>{% endif %}</td>
+        <td>{{ exam.exam_type }}</td>
+        <td>{{ exam.exam_date }}<div class="text-muted small">{{ exam.session }}</div></td>
+        <td><span class="badge {{ 'text-bg-success' if exam.status == 'finalized' else 'text-bg-secondary' }}">{{ exam.status }}</span></td>
+        <td class="table-au__actions"><a class="btn btn-sm btn-outline-primary btn-pill" href="{{ url_for('exam_cell.exam_detail', exam_id=exam.id) }}">Open</a></td>
+      </tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+</div></div>
+{% endblock %}
