@@ -169,6 +169,10 @@ class Config:
     MAIL_PASSWORD = os.environ.get('MAIL_PASSWORD')
     MAIL_DEFAULT_SENDER = os.environ.get('MAIL_DEFAULT_SENDER') or MAIL_USERNAME
 
+    VAPID_PRIVATE_KEY = os.environ.get('VAPID_PRIVATE_KEY')
+    VAPID_PUBLIC_KEY = os.environ.get('VAPID_PUBLIC_KEY')
+    VAPID_SUBJECT = os.environ.get('VAPID_SUBJECT') or 'mailto:admin@example.com'
+
     # Day-bucketing for charts and reports. Timestamps are stored as timestamptz
     # (UTC), but a request submitted at 23:30 IST belongs to that IST day, not
     # to the UTC day it may already have crossed.

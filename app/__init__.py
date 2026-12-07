@@ -211,6 +211,7 @@ def _register_blueprints(app: Flask) -> None:
     from app.dean.routes import dean_bp
     from app.deputy.routes import deputy_bp
     from app.exam_cell.routes import exam_cell_bp
+    from app.push.routes import push_bp
     from app.faculty.routes import faculty_bp
     from app.hod.routes import hod_bp
     from app.student.routes import student_bp
@@ -222,6 +223,7 @@ def _register_blueprints(app: Flask) -> None:
     app.register_blueprint(dean_bp)
     app.register_blueprint(deputy_bp)
     app.register_blueprint(exam_cell_bp)
+    app.register_blueprint(push_bp)
 
 
 def _register_request_hooks(app: Flask) -> None:

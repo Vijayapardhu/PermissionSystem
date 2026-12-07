@@ -8,6 +8,7 @@ from app.models.exam import ExamModel
 from app.models.user import UserModel
 from app.permissions.pages import permission_required
 from app.utils.email import _send
+from app.utils.push import send_to_user
 from app.utils.security import current_user
 
 exam_cell_bp = Blueprint('exam_cell', __name__, url_prefix='/exam-cell')
@@ -123,6 +124,8 @@ def finalize(exam_id):
                 f'--\nExam Cell')
         if _send(subject, [faculty.email], body):
             sent += 1
+        send_to_user(faculty.id, subject,
+                     f'{exam.subject} at {exam.exam_date}, {exam.session}, room {room}')
     exam.status = 'finalized'
     exam.email_log.append({'sent': sent})
     ExamModel.save(exam)
