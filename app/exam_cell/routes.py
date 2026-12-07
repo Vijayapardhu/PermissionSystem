@@ -111,9 +111,21 @@ def exam_detail(exam_id):
     ranges = ExamModel.room_ranges(exam)
     from app.models.exam_audit import list_for_exam
     from app.models.exam_room import RoomModel
+    from app.models.exam_bhavan import BhavanModel
+    BhavanModel.ensure_defaults()
+    room_list = RoomModel.list_all()
+    grid = []
+    for bhavan in BhavanModel.list_all(active_only=True):
+        floors = []
+        for floor in range(1, bhavan.floors + 1):
+            rooms = [r for r in room_list
+                     if r.is_active and r.building_code == bhavan.code and r.floor == floor]
+            floors.append({'number': floor, 'rooms': rooms})
+        grid.append({'bhavan': bhavan, 'floors': floors})
     return render_template('exam_cell/exam_detail.html', exam=exam,
                            ranges=ranges, lecturers=lecturers,
-                           rooms=RoomModel.list_all(),
+                           rooms=room_list, grid=grid,
+                           used_faculty=set(exam.invigilators.values()),
                            audit=list_for_exam(exam_id))
 
 
@@ -124,14 +136,22 @@ def allocate(exam_id):
     if not exam:
         return redirect(url_for('exam_cell.dashboard'))
     specs = []
-    for line in (request.form.get('rooms') or '').splitlines():
-        if ',' not in line:
-            continue
-        name, cap = line.split(',', 1)
-        if name.strip() and cap.strip().isdigit() and int(cap) > 0:
-            specs.append({'name': name.strip(), 'capacity': int(cap)})
+    room_ids = request.form.getlist('room_ids')
+    if room_ids:
+        from app.models.exam_room import RoomModel
+        for rid in room_ids:
+            room = RoomModel.find(rid)
+            if room and room.is_active:
+                specs.append({'name': room.name, 'capacity': room.capacity})
+    else:
+        for line in (request.form.get('rooms') or '').splitlines():
+            if ',' not in line:
+                continue
+            name, cap = line.split(',', 1)
+            if name.strip() and cap.strip().isdigit() and int(cap) > 0:
+                specs.append({'name': name.strip(), 'capacity': int(cap)})
     if not specs:
-        flash('Add at least one room with capacity.', 'danger')
+        flash('Select at least one room.', 'danger')
         return redirect(url_for('exam_cell.exam_detail', exam_id=exam_id))
     ExamModel.allocate(exam, specs)
     total_capacity = sum(s['capacity'] for s in specs)
@@ -164,7 +184,17 @@ def assign_invigilator(exam_id):
                 return redirect(url_for('exam_cell.exam_detail', exam_id=exam_id))
         exam.invigilators[room] = fid
         ExamModel.save(exam)
-        flash('Invigilator assigned.', 'success')
+        faculty = UserModel.find_by_id(fid)
+        if faculty:
+            subject = f'Invigilation Duty - {exam.name or exam.subject}'
+            body = (f'Hello {faculty.name},\n\nYou are assigned as invigilator.\n\n'
+                    f'Exam: {exam.name or exam.subject}\nSubject: {exam.subject}\n'
+                    f'Date: {exam.exam_date}\nSession: {exam.session}\nRoom: {room}\n\n--\nExam Cell')
+            _send(subject, [faculty.email] if faculty.email else [], body)
+            send_to_user(faculty.id, subject,
+                         f'{exam.subject} at {exam.exam_date}, {exam.session}, room {room}',
+                         '/faculty/invigilation')
+        flash('Invigilator assigned and notified.', 'success')
         log_action(current_user(), 'assign', exam_id, f'{room}:{fid}')
     return redirect(url_for('exam_cell.exam_detail', exam_id=exam_id))
 
@@ -197,7 +227,13 @@ def finalize(exam_id):
     exam.status = 'finalized'
     exam.email_log.append({'sent': sent})
     ExamModel.save(exam)
-    flash(f'Exam finalized. {sent} email(s) sent.', 'success')
+    student_pushes = 0
+    for alloc in exam.allocations:
+        student_pushes += send_to_user(
+            alloc.get('student_id'), f'{exam.name or exam.subject} scheduled',
+            f'{exam.exam_date}, {exam.session}, room {alloc.get("room")}, seat {alloc.get("seat")}',
+            '/exams')
+    flash(f'Exam finalized. {sent} faculty email(s), {student_pushes} student push(es).', 'success')
     log_action(current_user(), 'finalize', exam_id, f'{sent} emails')
     return redirect(url_for('exam_cell.exam_detail', exam_id=exam_id))
 

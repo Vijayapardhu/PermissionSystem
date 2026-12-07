@@ -449,13 +449,23 @@ def download_certificate(submission_id: int):
 @permission_required('student.exams')
 def exams():
     from app.models.exam import ExamModel
+    from app.utils.exam_reminders import dispatch
     user = current_user()
+    dispatch(student_id=user.id)
+    now = datetime.now()
     rows = []
     for exam in ExamModel.list_all():
         if exam.status != 'finalized':
             continue
         for a in exam.allocations:
             if a.get('student_id') == user.id:
-                rows.append({'exam': exam, 'alloc': a})
+                starts_in = None
+                try:
+                    start = (exam.session or '').split('-')[0].strip()
+                    dt = datetime.strptime(f'{exam.exam_date} {start}', '%Y-%m-%d %H:%M')
+                    starts_in = int((dt - now).total_seconds() // 60)
+                except Exception:
+                    pass
+                rows.append({'exam': exam, 'alloc': a, 'starts_in': starts_in})
                 break
     return render_template('student/exams.html', rows=rows)

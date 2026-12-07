@@ -36,6 +36,9 @@ def create_app(config_object=Config) -> Flask:
     _register_error_handlers(app)
     _register_proxy_fix(app)
 
+    from app.utils.exam_reminders import start_scheduler
+    start_scheduler(app)
+
     return app
 
 

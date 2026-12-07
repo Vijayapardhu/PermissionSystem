@@ -57,10 +57,18 @@ class BhavanModel:
     @staticmethod
     def ensure_defaults():
         if not BhavanModel.list_all():
-            store.insert(COLLECTION, {'name': 'Raman Bhavan', 'code': 'RB',
+            store.insert(COLLECTION, {'name': 'Ramanujan Bhavan', 'code': 'RB',
                                       'floors': 4, 'is_active': True})
             store.insert(COLLECTION, {'name': 'James Watt Bhavan', 'code': 'JWB',
                                       'floors': 3, 'is_active': True})
+        for row in BhavanModel.list_all():
+            if row.code == 'RB' and row.name == 'Raman Bhavan':
+                store.update(COLLECTION, row.id, {'name': 'Ramanujan Bhavan'})
+                for room in store.documents('exam_rooms'):
+                    if (room.get('building_code') == 'RB'
+                            or (room.get('name') or '').startswith('RB-')):
+                        store.update('exam_rooms', room.get('id') or room.get('doc_id'),
+                                     {'building_name': 'Ramanujan Bhavan'})
 
     @staticmethod
     def create(name, code, floors):

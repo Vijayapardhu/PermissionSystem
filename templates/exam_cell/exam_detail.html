@@ -22,26 +22,66 @@
 <div class="card-au mb-3">
   <div class="card-au__head"><h2 class="card-au__title"><i class="bi bi-door-open"></i> Rooms &amp; allocation</h2></div>
   <div class="card-au__body">
-    <form method="post" action="{{ url_for('exam_cell.allocate', exam_id=exam.id) }}">
+    <form method="post" action="{{ url_for('exam_cell.allocate', exam_id=exam.id) }}" id="allocForm">
       {{ csrf_field() }}
-      <div class="mb-2">
-        <label class="form-label">Rooms and capacities (one per line: room,capacity)</label>
-        <textarea class="form-control" name="rooms" rows="3" placeholder="RB-103,30&#10;RB-104,30" required></textarea>
-        {% if rooms %}<div class="form-text">Available: {% for r in rooms if r.is_active %}{{ r.name }} ({{ r.capacity }}){% if not loop.last %}, {% endif %}{% endfor %}</div>{% endif %}
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <label class="form-label mb-0">Select rooms</label>
+        <span class="small text-muted">Selected capacity: <strong id="capTotal">0</strong></span>
       </div>
+      {% for g in grid %}
+      <div class="mb-3">
+        <div class="fw-semibold mb-1">{{ g.bhavan.name }} <span class="badge text-bg-primary">{{ g.bhavan.code }}</span></div>
+        <div class="row g-2">
+        {% for f in g.floors %}
+          <div class="col-md-6">
+            <div class="border rounded p-2 h-100">
+              <div class="small text-muted mb-1">Floor {{ f.number }}</div>
+              {% if not f.rooms %}<div class="small text-muted">No rooms</div>{% endif %}
+              <div class="d-flex flex-wrap gap-2">
+              {% for r in f.rooms %}
+                <label class="room-chip">
+                  <input type="checkbox" name="room_ids" value="{{ r.id }}" data-cap="{{ r.capacity }}" class="room-check">
+                  <span>{{ r.room_number }} <small>({{ r.capacity }})</small></span>
+                </label>
+              {% endfor %}
+              </div>
+            </div>
+          </div>
+        {% endfor %}
+        </div>
+      </div>
+      {% endfor %}
       <button class="btn btn-primary btn-pill" type="submit">Allocate by roll order</button>
     </form>
+    <style>
+      .room-chip input { display: none; }
+      .room-chip span { display:inline-block; padding:.35rem .6rem; border:1px solid var(--au-border-strong); border-radius:.5rem; cursor:pointer; font-size:.85rem; }
+      .room-chip input:checked + span { background: var(--au-primary); color:#fff; border-color: var(--au-primary); }
+    </style>
+    <script>
+      (function () {
+        var checks = document.querySelectorAll('.room-check');
+        var total = document.getElementById('capTotal');
+        function update() {
+          var n = 0;
+          checks.forEach(function (c) { if (c.checked) n += parseInt(c.dataset.cap || 0, 10); });
+          total.textContent = n;
+        }
+        checks.forEach(function (c) { c.addEventListener('change', update); });
+        update();
+      })();
+    </script>
     {% if ranges %}
     <div class="table-responsive mt-3">
       <table class="table-au">
-        <thead><tr><th class="table-au__idx">S.No</th><th>Roll From</th><th>Roll To</th><th>Room</th><th>Total</th><th>Invigilator</th></tr></thead>
+        <thead><tr><th class="table-au__idx">S.No</th><th>Room no.</th><th>PIN from</th><th>PIN to</th><th>Students</th><th>Invigilator</th></tr></thead>
         <tbody>
         {% for r in ranges %}
         <tr>
           <td class="table-au__idx">{{ loop.index }}</td>
+          <td>{{ r['room'] }}</td>
           <td>{{ r['from'] }}</td>
           <td>{{ r['to'] }}</td>
-          <td>{{ r['room'] }}</td>
           <td>{{ r['total'] }}</td>
           <td>
             <form method="post" action="{{ url_for('exam_cell.assign_invigilator', exam_id=exam.id) }}" class="d-flex gap-1">
@@ -50,7 +90,9 @@
               <select class="form-select form-select-sm searchable" name="faculty_id">
                 <option value="">Choose…</option>
                 {% for lect in lecturers %}
+                {% if lect.id not in used_faculty or exam.invigilators.get(r['room']) == lect.id %}
                 <option value="{{ lect.id }}" {{ 'selected' if exam.invigilators.get(r['room']) == lect.id }}>{{ lect.name }}</option>
+                {% endif %}
                 {% endfor %}
               </select>
               <button class="btn btn-sm btn-outline-primary" type="submit">Save</button>
