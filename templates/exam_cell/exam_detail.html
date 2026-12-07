@@ -27,6 +27,7 @@
       <div class="mb-2">
         <label class="form-label">Rooms and capacities (one per line: room,capacity)</label>
         <textarea class="form-control" name="rooms" rows="3" placeholder="RB-103,30&#10;RB-104,30" required></textarea>
+        {% if rooms %}<div class="form-text">Available: {% for r in rooms if r.is_active %}{{ r.name }} ({{ r.capacity }}){% if not loop.last %}, {% endif %}{% endfor %}</div>{% endif %}
       </div>
       <button class="btn btn-primary btn-pill" type="submit">Allocate by roll order</button>
     </form>

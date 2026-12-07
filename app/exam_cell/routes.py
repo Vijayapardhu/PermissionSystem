@@ -1,4 +1,5 @@
 from flask import Blueprint, flash, redirect, render_template, request, url_for
+from datetime import date
 from io import BytesIO
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -38,16 +39,31 @@ def _exam_form_context():
 @exam_cell_bp.route('/')
 @permission_required('exam_cell.dashboard')
 def dashboard():
+    from app.models.exam_room import RoomModel
     exams = ExamModel.list_all()
+    today = date.today().isoformat()
+    rooms = RoomModel.list_all()
+    assigned = set()
+    duties = 0
+    for e in exams:
+        for fid in (e.invigilators or {}).values():
+            assigned.add(fid)
+            duties += 1
     stats = {
         'total': len(exams),
         'draft': sum(1 for e in exams if e.status == 'draft'),
         'finalized': sum(1 for e in exams if e.status == 'finalized'),
+        'today': sum(1 for e in exams if str(e.exam_date) == today),
+        'rooms': sum(1 for r in rooms if r.is_active),
+        'faculty': len(assigned),
+        'duties': duties,
+        'students': len(UserModel.get_students()),
     }
+    todays = [e for e in exams if str(e.exam_date) == today]
     subjects, academic_year, semester = _exam_form_context()
     return render_template('exam_cell/dashboard.html', exams=exams, stats=stats,
-                           subjects=subjects, academic_year=academic_year,
-                           semester=semester)
+                           todays=todays, subjects=subjects,
+                           academic_year=academic_year, semester=semester)
 
 
 @exam_cell_bp.route('/exams/create', methods=['GET', 'POST'])
@@ -94,8 +110,10 @@ def exam_detail(exam_id):
     lecturers = UserModel.get_lecturers()
     ranges = ExamModel.room_ranges(exam)
     from app.models.exam_audit import list_for_exam
+    from app.models.exam_room import RoomModel
     return render_template('exam_cell/exam_detail.html', exam=exam,
                            ranges=ranges, lecturers=lecturers,
+                           rooms=RoomModel.list_all(),
                            audit=list_for_exam(exam_id))
 
 
@@ -229,3 +247,53 @@ def seating_export(exam_id):
     return send_file(out, as_attachment=True,
                      download_name=f'seating-{exam.id}.xlsx',
                      mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+@exam_cell_bp.route('/rooms', methods=['GET', 'POST'])
+@permission_required('exam_cell.rooms')
+def rooms():
+    from app.models.exam_room import RoomModel
+    if request.method == 'POST':
+        action = request.form.get('action', 'create')
+        try:
+            if action == 'create':
+                RoomModel.create(request.form.get('name'), request.form.get('capacity'))
+                flash('Room added.', 'success')
+            elif action == 'update':
+                RoomModel.update(request.form.get('room_id'), request.form.get('name'),
+                                 request.form.get('capacity'),
+                                 request.form.get('is_active') == 'on')
+                flash('Room updated.', 'success')
+            elif action == 'delete':
+                RoomModel.delete(request.form.get('room_id'))
+                flash('Room deleted.', 'success')
+            elif action == 'toggle':
+                RoomModel.toggle(request.form.get('room_id'))
+                flash('Room availability changed.', 'success')
+        except ValueError as exc:
+            flash(str(exc), 'danger')
+        return redirect(url_for('exam_cell.rooms'))
+    return render_template('exam_cell/rooms.html', rooms=RoomModel.list_all())
+
+
+@exam_cell_bp.route('/faculty')
+@permission_required('exam_cell.faculty')
+def faculty_directory():
+    q = (request.args.get('q') or '').strip().lower()
+    only_assigned = request.args.get('assigned', '1') == '1'
+    duties = {}
+    for exam in ExamModel.list_all():
+        for room, fid in (exam.invigilators or {}).items():
+            duties.setdefault(fid, []).append({'exam': exam, 'room': room})
+    people = []
+    for user in UserModel.get_lecturers():
+        count = len(duties.get(user.id, []))
+        haystack = ' '.join(filter(None, [user.name, user.email,
+                                          user.employee_code, user.phone])).lower()
+        if q and q not in haystack:
+            continue
+        if only_assigned and not count:
+            continue
+        people.append({'user': user, 'duties': count})
+    people.sort(key=lambda p: (-p['duties'], p['user'].name or ''))
+    return render_template('exam_cell/faculty.html', people=people, q=q,
+                           only_assigned=only_assigned)

@@ -1,0 +1,66 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import csrf_field with context %}
+{% block title %}Rooms &middot; {{ APP_NAME }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1 class="page-head__title">Exam Rooms</h1>
+    <p class="page-head__sub">RB-101 = Raman Bhavan, floor 1, room 01. JWB-112 = James Watt Bhavan, floor 1, room 12.</p></div>
+  <div class="page-head__actions">
+    <button class="btn btn-primary btn-pill" data-bs-toggle="modal" data-bs-target="#addRoom"><i class="bi bi-plus-lg"></i> Add room</button>
+  </div>
+</div>
+<div class="card-au">
+  <div class="card-au__body">
+    {% if not rooms %}<p class="text-muted mb-0">No rooms yet.</p>{% else %}
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr><th>Room</th><th>Building</th><th>Floor</th><th>Capacity</th><th>Status</th><th></th></tr></thead>
+      <tbody>
+      {% for r in rooms %}
+      <tr>
+        <td class="fw-semibold">{{ r.name }}</td>
+        <td>{{ r.building_name }}</td>
+        <td>{{ r.floor }}</td>
+        <td>{{ r.capacity }}</td>
+        <td><span class="badge {{ 'text-bg-success' if r.is_active else 'text-bg-secondary' }}">{{ 'Active' if r.is_active else 'Off' }}</span></td>
+        <td class="text-end text-nowrap">
+          <button class="btn btn-sm btn-outline-primary btn-pill" data-bs-toggle="modal" data-bs-target="#editRoom{{ r.id }}">Edit</button>
+          <form method="post" class="d-inline">{{ csrf_field() }}
+            <input type="hidden" name="action" value="toggle"><input type="hidden" name="room_id" value="{{ r.id }}">
+            <button class="btn btn-sm btn-outline-secondary btn-pill">{{ 'Turn off' if r.is_active else 'Turn on' }}</button>
+          </form>
+          <form method="post" class="d-inline" onsubmit="return confirm('Delete {{ r.name }}?');">{{ csrf_field() }}
+            <input type="hidden" name="action" value="delete"><input type="hidden" name="room_id" value="{{ r.id }}">
+            <button class="btn btn-sm btn-outline-danger btn-pill">Delete</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  </div>
+</div>
+{% for r in rooms %}
+<div class="modal fade" id="editRoom{{ r.id }}" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <form method="post">{{ csrf_field() }}<input type="hidden" name="action" value="update"><input type="hidden" name="room_id" value="{{ r.id }}">
+    <div class="modal-header"><h5 class="modal-title">Edit {{ r.name }}</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <div class="mb-2"><label class="form-label">Room code</label><input class="form-control" name="name" value="{{ r.name }}" required></div>
+      <div class="mb-2"><label class="form-label">Capacity</label><input class="form-control" type="number" min="1" name="capacity" value="{{ r.capacity }}" required></div>
+      <div class="form-check"><input class="form-check-input" type="checkbox" name="is_active" {% if r.is_active %}checked{% endif %}><label class="form-check-label">Available for exams</label></div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-primary btn-pill">Save</button></div>
+  </form>
+</div></div></div>
+{% endfor %}
+<div class="modal fade" id="addRoom" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <form method="post">{{ csrf_field() }}<input type="hidden" name="action" value="create">
+    <div class="modal-header"><h5 class="modal-title">Add room</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <div class="mb-2"><label class="form-label">Room code</label><input class="form-control" name="name" placeholder="RB-101" required></div>
+      <div class="mb-2"><label class="form-label">Capacity</label><input class="form-control" type="number" min="1" name="capacity" required></div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-primary btn-pill">Add</button></div>
+  </form>
+</div></div></div>
+{% endblock %}

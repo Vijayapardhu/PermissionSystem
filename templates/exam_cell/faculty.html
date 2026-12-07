@@ -1,0 +1,37 @@
+{% extends 'base.html' %}
+{% block title %}Faculty &middot; {{ APP_NAME }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1 class="page-head__title">Faculty</h1>
+    <p class="page-head__sub">Search faculty and see invigilation workload.</p></div>
+</div>
+<div class="card-au mb-3"><div class="card-au__body">
+  <form method="get" class="row g-2 align-items-end">
+    <div class="col-md-6"><label class="form-label">Search</label>
+      <input class="form-control" name="q" value="{{ q }}" placeholder="Name, employee id, email or phone"></div>
+    <div class="col-md-3"><label class="form-label">Show</label>
+      <select class="form-select" name="assigned">
+        <option value="1" {% if only_assigned %}selected{% endif %}>Assigned only</option>
+        <option value="0" {% if not only_assigned %}selected{% endif %}>All faculty</option>
+      </select></div>
+    <div class="col-md-3"><button class="btn btn-primary btn-pill w-100">Apply</button></div>
+  </form>
+</div></div>
+<div class="card-au"><div class="card-au__body">
+  <p class="text-muted small">{{ people|length }} faculty</p>
+  {% if not people %}<p class="text-muted mb-0">No faculty match.</p>{% else %}
+  <div class="table-responsive"><table class="table table-hover align-middle mb-0">
+    <thead><tr><th>Name</th><th>Emp ID</th><th>Email</th><th>Phone</th><th>Duties</th></tr></thead>
+    <tbody>{% for p in people %}
+      <tr>
+        <td class="fw-semibold">{{ p.user.name }}</td>
+        <td>{{ p.user.employee_code or '-' }}</td>
+        <td>{{ p.user.email or '-' }}</td>
+        <td>{{ p.user.phone or '-' }}</td>
+        <td><span class="badge {{ 'text-bg-primary' if p.duties else 'text-bg-secondary' }}">{{ p.duties }}</span></td>
+      </tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+</div></div>
+{% endblock %}

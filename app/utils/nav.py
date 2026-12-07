@@ -120,6 +120,8 @@ ROLE_NAV = {
     'STUDENT': STUDENT_NAV,
     'EXAM_CELL': [
         _item('exam_cell.dashboard', 'bi-speedometer2', 'Exam Cell', 'Exams'),
+        _item('exam_cell.rooms', 'bi-door-open', 'Rooms', 'Exams'),
+        _item('exam_cell.faculty_directory', 'bi-people', 'Faculty', 'Exams'),
     ],
 }
 

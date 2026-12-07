@@ -494,6 +494,7 @@ class SqlStore:
         self._exec(
             f'DELETE FROM doc_index WHERE collection = {mark} AND doc_id = {mark}',
             [name, doc_id], cursor)
+        seen = set()
         for field, value in payload.items():
             # `id` is indexed like any other field. Callers do filter on it --
             # `delete_where(name, id=...)` and the import script's batching both
@@ -501,6 +502,11 @@ class SqlStore:
             # that costs an extra row.
             for item in (value if isinstance(value, list) else [value]):
                 column, converted = self._index_predicate(field, item)
+                key = (field, converted if column == 'value_text' else None,
+                       converted if column == 'value_num' else None)
+                if key in seen:
+                    continue
+                seen.add(key)
                 self._exec(
                     f'INSERT INTO doc_index (collection, field, value_text,'
                     f' value_num, doc_id) VALUES ({mark}, {mark}, {mark},'
