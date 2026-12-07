@@ -13,10 +13,11 @@
   <div class="card-au__body">
     {% if not rooms %}<p class="text-muted mb-0">No rooms yet.</p>{% else %}
     <table class="table table-hover align-middle mb-0">
-      <thead><tr><th>Room</th><th>Building</th><th>Floor</th><th>Capacity</th><th>Status</th><th></th></tr></thead>
+      <thead><tr><th>S.No</th><th>Room</th><th>Building</th><th>Floor</th><th>Capacity</th><th>Status</th><th></th></tr></thead>
       <tbody>
       {% for r in rooms %}
       <tr>
+        <td>{{ loop.index }}</td>
         <td class="fw-semibold">{{ r.name }}</td>
         <td>{{ r.building_name }}</td>
         <td>{{ r.floor }}</td>

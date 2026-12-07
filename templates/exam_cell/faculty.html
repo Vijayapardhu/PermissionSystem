@@ -21,9 +21,10 @@
   <p class="text-muted small">{{ people|length }} faculty</p>
   {% if not people %}<p class="text-muted mb-0">No faculty match.</p>{% else %}
   <div class="table-responsive"><table class="table table-hover align-middle mb-0">
-    <thead><tr><th>Name</th><th>Emp ID</th><th>Email</th><th>Phone</th><th>Duties</th></tr></thead>
+    <thead><tr><th>S.No</th><th>Name</th><th>Emp ID</th><th>Email</th><th>Phone</th><th>Duties</th></tr></thead>
     <tbody>{% for p in people %}
       <tr>
+        <td>{{ loop.index }}</td>
         <td class="fw-semibold">{{ p.user.name }}</td>
         <td>{{ p.user.employee_code or '-' }}</td>
         <td>{{ p.user.email or '-' }}</td>
