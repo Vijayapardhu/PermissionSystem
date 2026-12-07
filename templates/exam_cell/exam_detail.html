@@ -23,11 +23,11 @@
   <div class="card-au__body">
     <form method="post" action="{{ url_for('exam_cell.allocate', exam_id=exam.id) }}">
       {{ csrf_field() }}
-      <div class="row g-2 align-items-end">
-        <div class="col-md-5"><label class="form-label">Room name</label><input class="form-control" name="room_name" placeholder="RB-103" required></div>
-        <div class="col-md-3"><label class="form-label">Capacity</label><input class="form-control" type="number" name="room_capacity" min="1" required></div>
-        <div class="col-md-4"><button class="btn btn-primary btn-pill w-100" type="submit">Allocate by roll order</button></div>
+      <div class="mb-2">
+        <label class="form-label">Rooms and capacities (one per line: room,capacity)</label>
+        <textarea class="form-control" name="rooms" rows="3" placeholder="RB-103,30&#10;RB-104,30" required></textarea>
       </div>
+      <button class="btn btn-primary btn-pill" type="submit">Allocate by roll order</button>
     </form>
     {% if ranges %}
     <div class="table-responsive mt-3">

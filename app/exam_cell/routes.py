@@ -58,10 +58,13 @@ def allocate(exam_id):
     exam = ExamModel.find_by_id(exam_id)
     if not exam:
         return redirect(url_for('exam_cell.dashboard'))
-    names = request.form.getlist('room_name')
-    caps = request.form.getlist('room_capacity')
-    specs = [{'name': n.strip(), 'capacity': c} for n, c in zip(names, caps)
-             if n.strip() and str(c).isdigit() and int(c) > 0]
+    specs = []
+    for line in (request.form.get('rooms') or '').splitlines():
+        if ',' not in line:
+            continue
+        name, cap = line.split(',', 1)
+        if name.strip() and cap.strip().isdigit() and int(cap) > 0:
+            specs.append({'name': name.strip(), 'capacity': int(cap)})
     if not specs:
         flash('Add at least one room with capacity.', 'danger')
         return redirect(url_for('exam_cell.exam_detail', exam_id=exam_id))
