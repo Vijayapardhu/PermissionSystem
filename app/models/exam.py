@@ -29,7 +29,7 @@ class ExamModel:
     @staticmethod
     def create(subject, exam_type, exam_date, session, semester, academic_year=''):
         doc_id = store.next_id(ExamModel.COLLECTION)
-        store.set(ExamModel.COLLECTION, doc_id, {
+        store.insert(ExamModel.COLLECTION, {
             'subject': subject.strip(),
             'exam_type': exam_type,
             'exam_date': exam_date,
@@ -41,7 +41,7 @@ class ExamModel:
             'allocations': [],
             'invigilators': {},
             'email_log': [],
-        })
+        }, doc_id=doc_id)
         return doc_id
 
     @staticmethod

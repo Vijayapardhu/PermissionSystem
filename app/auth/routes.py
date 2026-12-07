@@ -35,6 +35,7 @@ DASHBOARDS = {
     UserRole.DEPUTY_HOD: 'faculty.dashboard',
     UserRole.HOD: 'hod.dashboard',
     UserRole.DEAN: 'dean.dashboard',
+    UserRole.EXAM_CELL: 'exam_cell.dashboard',
 }
 
 ALLOWED_ROLES = tuple(DASHBOARDS)
@@ -420,6 +421,18 @@ def demo_logins():
             for u in UserModel.get_deans()
         ]
 
+        exam_cell = [
+            {
+                'id': u.id,
+                'email': u.email,
+                'name': u.name,
+                'role': u.role,
+                'employee_code': u.employee_code,
+                'designation': u.designation,
+            }
+            for u in UserModel._by_roles((UserRole.EXAM_CELL,), 'name')
+        ]
+
         students = [
             {
                 'email': (u.roll_number or '').lower() + '@'
@@ -434,13 +447,14 @@ def demo_logins():
         # roster again.
         students = students[:12]
     except Exception:
-        people, students, deans = [], [], []
+        people, students, deans, exam_cell = [], [], [], []
 
     return render_template(
         'auth/demo_logins.html',
         dev_mode=True,
         people=people,
         deans=deans,
+        exam_cell=exam_cell,
         students=students,
         domain=current_app_domain(),
     )

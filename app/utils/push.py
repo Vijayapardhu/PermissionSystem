@@ -17,11 +17,11 @@ def save_subscription(user_id, subscription):
     if not endpoint:
         return False
     doc_id = abs(hash(endpoint)) % (10 ** 12)
-    store.set(COLLECTION, doc_id, {
+    store.insert(COLLECTION, {
         'user_id': user_id,
         'endpoint': endpoint,
         'subscription': json.dumps(subscription),
-    })
+    }, doc_id=doc_id)
     return True
 
 

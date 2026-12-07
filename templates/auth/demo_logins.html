@@ -285,4 +285,35 @@
   teaches.addEventListener('change', apply);
 }());
 </script>
+
+{% if exam_cell %}
+<div class="card-au mt-3">
+  <div class="card-au__head">
+    <h2 class="card-au__title"><i class="bi bi-building"></i> Exam Cell</h2>
+    <span class="form-text">Schedules exams and invigilation</span>
+  </div>
+  <div class="au-table-wrap">
+    <table class="table-au">
+      <thead><tr><th>Name</th><th>Role</th><th>Access</th><th></th></tr></thead>
+      <tbody>
+      {% for person in exam_cell %}
+        <tr>
+          <td><div class="table-au__strong">{{ person.name }}</div>
+              <div class="form-text">{{ person.employee_code or '' }}</div></td>
+          <td><span class="badge-au badge-au--approved">Exam Cell</span></td>
+          <td>Exam scheduling and invigilation</td>
+          <td class="table-au__actions">
+            <form method="post" action="{{ url_for('auth.dev_login') }}" class="d-inline">
+              {{ csrf_field() }}
+              <input type="hidden" name="email" value="{{ person.email }}">
+              <button class="btn btn-sm btn-primary btn-pill">Sign in<i class="bi bi-box-arrow-right"></i></button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
 {% endblock %}
