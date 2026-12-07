@@ -492,11 +492,13 @@ def notifications():
                 if u.id in ids:
                     recipients[u.id] = u
         elif audience == 'student':
-            u = UserModel.find_by_id(request.form.get('student_id'))
+            sid = request.form.get('student_id', '')
+            u = UserModel.find_by_id(int(sid)) if sid.isdigit() else None
             if u:
                 recipients[u.id] = u
         elif audience == 'faculty':
-            u = UserModel.find_by_id(request.form.get('faculty_id'))
+            fid = request.form.get('faculty_id', '')
+            u = UserModel.find_by_id(int(fid)) if fid.isdigit() else None
             if u:
                 recipients[u.id] = u
 
