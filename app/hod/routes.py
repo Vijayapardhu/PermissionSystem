@@ -9,6 +9,7 @@ from app.models import (
     ApprovalAction, LeaveStatus, PermissionType, RequestStatus, UserRole,
 )
 from app.models.certificate import CertificateModel
+from app.models.classes import KIND_CLASS, KIND_PROCTOR
 from app.models.leave import (
     AdjustmentModel, LeaveModel, LeaveSummary, TimetableModel,
 )
