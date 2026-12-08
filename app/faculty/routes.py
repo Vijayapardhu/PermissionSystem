@@ -1044,9 +1044,9 @@ def certificates_scoped():
 @permission_required('faculty.certificates')
 def certificates():
     user = current_user()
+    scope = (request.args.get('scope') or '').strip().lower()
     allow_broad = (scope == "activity")
     context = _certificate_context(user, allow_broad=allow_broad)
-    scope = (request.args.get('scope') or '').strip().lower()
     requirements = CertificateModel.find_for_faculty(
         user.id, is_hod=user.is_hod, department=user.department)
     if user.is_hod:
