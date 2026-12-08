@@ -16,14 +16,17 @@
       : Notification.requestPermission();
     ask.then(function (perm) {
       if (perm !== 'granted') return;
-      navigator.serviceWorker.register('/static/sw.js').then(function (reg) {
-        return fetch('/push/vapid-public-key').then(function (r) { return r.json(); })
-          .then(function (j) {
-            return reg.pushManager.subscribe({
-              userVisibleOnly: true,
-              applicationServerKey: urlBase64ToUint8Array(j.key)
+      navigator.serviceWorker.register('/sw.js').then(function (reg) {
+        return reg.pushManager.getSubscription().then(function (existing) {
+          if (existing) return existing;
+          return fetch('/push/vapid-public-key').then(function (r) { return r.json(); })
+            .then(function (j) {
+              return reg.pushManager.subscribe({
+                userVisibleOnly: true,
+                applicationServerKey: urlBase64ToUint8Array(j.key)
+              });
             });
-          });
+        });
       }).then(function (sub) {
         var meta = document.querySelector('meta[name="csrf-token"]');
         return fetch('/push/subscribe', {

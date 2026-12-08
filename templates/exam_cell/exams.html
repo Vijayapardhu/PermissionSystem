@@ -1,10 +1,11 @@
 {% extends 'base.html' %}
+{% from '_macros.html' import csrf_field with context %}
 {% block title %}Exams &middot; {{ APP_NAME }}{% endblock %}
 {% block content %}
 <div class="page-head">
   <div><h1 class="page-head__title">Exams</h1>
     <p class="page-head__sub">All scheduled exams. Create and manage from the dashboard.</p></div>
-  <div class="page-head__actions"><a class="btn btn-primary btn-pill" href="{{ url_for('exam_cell.dashboard') }}"><i class="bi bi-plus-lg"></i> New exam</a></div>
+  <div class="page-head__actions"><button type="button" class="btn btn-primary btn-pill" data-bs-toggle="modal" data-bs-target="#exams_newExamModal"><i class="bi bi-plus-lg"></i> New exam</button></div>
 </div>
 <div class="card-au"><div class="card-au__body">
   <form method="get" class="row g-2 align-items-end mb-3">
@@ -29,4 +30,35 @@
   </table></div>
   {% endif %}
 </div></div>
+
+  <!-- Create-exam modal (Bootstrap) -->
+  <div class="modal fade" id="exams_newExamModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+      <form method="post" action="{{ url_for('exam_cell.create_exam') }}">
+        {{ csrf_field() }}
+        <div class="modal-content">
+          <div class="modal-header"><h5 class="modal-title">Create Exam</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+          <div class="modal-body">
+            <div class="mb-2"><label class="form-label">Exam name</label><input class="form-control" name="name" placeholder="Internal Exam 1" required></div>
+            <div class="row g-2">
+              <div class="col-6"><label class="form-label">Type</label><select class="form-select" name="exam_type"><option value="Internal">Internal</option><option value="External">External</option></select></div>
+              <div class="col-6"><label class="form-label">Subject</label>
+                <select class="form-select" name="subject" required>
+                  <option value="">Select subject</option>
+                  {% for s in subjects %}<option value="{{ s.name }}">{{ s.name }} ({{ s.code }})</option>{% endfor %}
+                </select>
+              </div>
+              <div class="col-6"><label class="form-label">Date</label><input class="form-control" type="date" name="exam_date" required></div>
+              <div class="col-3"><label class="form-label">Start</label><input class="form-control" type="time" name="session_start" required></div>
+              <div class="col-3"><label class="form-label">End</label><input class="form-control" type="time" name="session_end" required></div>
+              <div class="col-6"><label class="form-label">Semester</label><input class="form-control" name="semester" value="{{ semester }}" required></div>
+              <div class="col-6"><label class="form-label">Academic year</label><input class="form-control" name="academic_year" value="{{ academic_year }}" placeholder="2026-27"></div>
+            </div>
+          </div>
+          <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary btn-pill" type="submit">Create</button></div>
+        </div>
+      </form>
+    </div>
+  </div>
+
 {% endblock %}

@@ -2458,3 +2458,19 @@ a:hover { text-decoration: underline; }
     scroll-behavior: auto !important;
   }
 }
+/* Single-field searchable combobox used by select.searchable. */
+.combo { position: relative; min-width: 180px; }
+.combo__input { width: 100%; }
+.combo__menu {
+  display: none; position: fixed; z-index: 2000; overflow-y: auto;
+  background: var(--au-surface, #fff); border: 1px solid var(--au-border, #dde3ec);
+  border-radius: 10px; box-shadow: 0 14px 34px rgba(15, 32, 60, .18); padding: 4px;
+}
+.combo__option {
+  display: block; width: 100%; text-align: left; border: 0; background: transparent;
+  color: var(--au-text, #16202f); font-size: .85rem; padding: 8px 10px;
+  border-radius: 7px; white-space: normal;
+}
+.combo__option:hover, .combo__option.is-active { background: var(--au-primary-soft, #e8f0fe); }
+.combo__option.is-selected { font-weight: 600; color: var(--au-primary, #004e92); }
+.combo__empty { padding: 10px; font-size: .82rem; color: var(--au-text-muted, #5b6879); }

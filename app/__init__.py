@@ -180,6 +180,14 @@ def _register_favicon(app: Flask) -> None:
             app.static_folder, 'images/aditya-crest.png', mimetype='image/png'
         )
 
+    @app.route('/sw.js')
+    def service_worker():
+        response = send_from_directory(
+            app.static_folder, 'sw.js', mimetype='application/javascript'
+        )
+        response.headers['Cache-Control'] = 'no-cache'
+        return response
+
 
 def _register_jinja_globals(app: Flask) -> None:
     """Expose a few builtins that Jinja sandboxes out by default."""

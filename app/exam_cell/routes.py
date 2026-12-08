@@ -379,8 +379,11 @@ def exams():
         items = [e for e in items if e.status == status_filter]
     if type_filter != 'all':
         items = [e for e in items if e.exam_type == type_filter]
+    subjects, academic_year, semester = _exam_form_context()
     return render_template('exam_cell/exams.html', exams=items, q=q,
-                           status_filter=status_filter, type_filter=type_filter)
+                           status_filter=status_filter, type_filter=type_filter,
+                           subjects=subjects, academic_year=academic_year,
+                           semester=semester)
 
 
 @exam_cell_bp.route('/bhavans', methods=['GET', 'POST'])

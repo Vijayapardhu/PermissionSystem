@@ -4,10 +4,16 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="csrf-token" content="{{ csrf_token() }}">
+  <meta name="theme-color" content="#004e92">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Permission">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <title>{% block title %}{{ APP_NAME }}{% endblock %}</title>
 
+  <link rel="manifest" href="{{ asset('manifest.json') }}">
   <link rel="icon" href="{{ asset('images/aditya-crest.png') }}">
-  <link rel="apple-touch-icon" href="{{ asset('images/aditya-crest.png') }}">
+  <link rel="apple-touch-icon" href="{{ asset('icons/apple-touch-icon.png') }}">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -153,6 +159,7 @@
 <script src="{{ asset('js/search.js') }}"></script>
 <script src="{{ asset('js/searchable-select.js') }}"></script>
 <script src="{{ asset('js/push.js') }}"></script>
+<script src="{{ asset('js/pwa.js') }}"></script>
 <script>
   function auToggleTheme() {
     var root = document.documentElement;

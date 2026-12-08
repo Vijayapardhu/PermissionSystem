@@ -60,6 +60,7 @@ PUBLIC_ENDPOINTS = frozenset({
     'healthz',
     'favicon',
     'static',
+    'service_worker',
 })
 
 # page key -> roles allowed to open it.

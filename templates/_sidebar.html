@@ -24,6 +24,7 @@
        destination of its own falls back to the section it lives under. #}
     {% set ns = namespace(targets=[]) %}
     {% set current_full_path = current_path ~ ('?' ~ current_query if current_query else '') %}
+    {% set current_path_only = current_path %}
     {% for _section, _entries in nav_sections %}
       {% for _entry in _entries %}
         {% set _ = ns.targets.append(url_for(_entry.endpoint, **_entry.args)) %}
@@ -37,7 +38,7 @@
       <ul class="au-side__list">
         {% for entry in entries %}
           {% set target = url_for(entry.endpoint, **entry.args) %}
-          {% set is_destination = current_full_path in ns.targets %}
+          {% set is_destination = current_path_only in ns.targets %}
           {% set active = current_full_path == target
                           or (not is_destination
                               and target != '/'
