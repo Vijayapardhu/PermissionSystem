@@ -31,6 +31,16 @@
       {% endfor %}
     {% endfor %}
 
+    {# Longest prefix match wins, so a deeper page such as
+       /exam-cell/invigilation/13 lights up "Invigilation" only,
+       not its parent section "/exam-cell/" (Dashboard). #}
+    {% set ns2 = namespace(longest_prefix='') %}
+    {% for _t in ns.targets %}
+      {% if _t != '/' and current_full_path.startswith(_t.rstrip('/') + '/') and _t|length > ns2.longest_prefix|length %}
+        {% set ns2.longest_prefix = _t %}
+      {% endif %}
+    {% endfor %}
+
     {% for section, entries in nav_sections %}
       {% if section %}
       <h3 class="au-side__grouphead">{{ section }}</h3>
@@ -39,10 +49,8 @@
         {% for entry in entries %}
           {% set target = url_for(entry.endpoint, **entry.args) %}
           {% set is_destination = current_path_only in ns.targets %}
-          {% set active = current_full_path == target
-                          or (not is_destination
-                              and target != '/'
-                              and current_full_path.startswith(target.rstrip('/') + '/')) %}
+          {% set exact = current_path_only == target %}
+          {% set active = exact or (not is_destination and target == ns2.longest_prefix and ns2.longest_prefix != '') %}
         <li>
           <a class="au-side__item {{ 'is-active' if active }}"
              href="{{ target }}"

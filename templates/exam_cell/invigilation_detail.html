@@ -162,12 +162,20 @@
       <div class="modal-content">
         <div class="modal-header"><h5 class="modal-title">Add invigilator faculty</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
         <div class="modal-body">
-          <input class="form-control form-control-sm mb-2" id="facSearch" placeholder="Search name, employee id or email">
+          <div class="d-flex gap-2 mb-2">
+            <input class="form-control form-control-sm flex-fill" id="facSearch"
+                   placeholder="Search name, employee id or email">
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="facSelectAll">Select all</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="facSelectNone">Select none</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="facSelectExcept">Select all except</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="facClearSearch" title="Clear search">×</button>
+          </div>
+          <div class="text-muted small mb-1" id="facCount">0 selected</div>
           {% if not available %}<p class="text-muted mb-0">No clash-free faculty left to add.</p>{% else %}
           <div class="list-group" id="facList">
             {% for item in available %}
             <label class="list-group-item fac-item d-flex gap-2 align-items-center" data-text="{{ (item.user.name ~ ' ' ~ (item.user.employee_code or '') ~ ' ' ~ (item.user.email or ''))|lower }}">
-              <input class="form-check-input mt-0" type="checkbox" name="faculty_ids" value="{{ item.user.id }}">
+              <input class="form-check-input mt-0 fac-checkbox" type="checkbox" name="faculty_ids" value="{{ item.user.id }}">
               <span class="fw-semibold">{{ item.user.name }}</span>
               <span class="text-muted small">{{ item.user.employee_code or '' }}</span>
               <span class="ms-auto small text-muted">{{ item.free|length }} free session(s)</span>
@@ -215,13 +223,58 @@
 <script>
   (function () {
     var search = document.getElementById('facSearch');
-    if (!search) return;
-    search.addEventListener('input', function () {
+    var count = document.getElementById('facCount');
+    var items = document.querySelectorAll('.fac-item');
+    var checkboxes = document.querySelectorAll('.fac-checkbox');
+    if (!search || !count) return;
+
+    function filter() {
       var q = search.value.toLowerCase();
-      document.querySelectorAll('.fac-item').forEach(function (el) {
+      items.forEach(function (el) {
         el.style.display = el.dataset.text.indexOf(q) === -1 ? 'none' : '';
       });
+      updateCount();
+    }
+
+    function updateCount() {
+      var n = 0;
+      checkboxes.forEach(function (cb) {
+        if (cb.checked && cb.closest('.fac-item').style.display !== 'none') n++;
+      });
+      count.textContent = n + ' selected';
+    }
+
+    search.addEventListener('input', filter);
+
+    document.getElementById('facSelectAll').addEventListener('click', function () {
+      checkboxes.forEach(function (cb) {
+        if (cb.closest('.fac-item').style.display !== 'none') cb.checked = true;
+      });
+      updateCount();
     });
+
+    document.getElementById('facSelectNone').addEventListener('click', function () {
+      checkboxes.forEach(function (cb) { cb.checked = false; });
+      updateCount();
+    });
+
+    document.getElementById('facSelectExcept').addEventListener('click', function () {
+      checkboxes.forEach(function (cb) {
+        if (cb.closest('.fac-item').style.display !== 'none') cb.checked = !cb.checked;
+      });
+      updateCount();
+    });
+
+    document.getElementById('facClearSearch').addEventListener('click', function () {
+      search.value = '';
+      filter();
+    });
+
+    checkboxes.forEach(function (cb) {
+      cb.addEventListener('change', updateCount);
+    });
+
+    updateCount();
   })();
 </script>
 {% endblock %}
