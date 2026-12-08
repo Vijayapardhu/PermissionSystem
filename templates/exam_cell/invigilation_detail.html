@@ -60,7 +60,17 @@
 
 <div class="card-au mb-3">
   <div class="card-au__head d-flex justify-content-between align-items-center">
-    <h2 class="card-au__title mb-0"><i class="bi bi-people"></i> Selected invigilator faculty</h2>
+    <div class="d-flex align-items-center gap-3">
+      <h2 class="card-au__title mb-0"><i class="bi bi-people"></i> Selected invigilator faculty</h2>
+      <div class="d-flex gap-2">
+        <input class="form-control form-control-sm" id="facTableSearch" placeholder="Search name, emp id, contact" style="width:220px">
+        <select class="form-select form-select-sm" id="facTableFilter" style="width:140px">
+          <option value="all">All</option>
+          <option value="has-duty">Has sessions</option>
+          <option value="no-duty">No sessions</option>
+        </select>
+      </div>
+    </div>
     <div class="d-flex gap-2">
       {% if not locked %}
       <button type="button" class="btn btn-sm btn-outline-primary btn-pill" data-bs-toggle="modal" data-bs-target="#facultyModal"><i class="bi bi-plus-lg"></i> Manage invigilators</button>
@@ -87,7 +97,7 @@
         </thead>
         <tbody>
           {% for row in faculty_rows %}
-          <tr>
+          <tr data-name="{{ (row.user.name or '')|lower }}" data-emp="{{ (row.user.employee_code or '')|lower }}" data-contact="{{ (row.user.phone or row.user.email or '—')|lower }}">
             <td class="table-au__idx">{{ loop.index }}</td>
             <td>{{ row.user.employee_code or '—' }}</td>
             <td class="table-au__strong">{{ row.user.name }}</td>
@@ -100,6 +110,7 @@
           {% endfor %}
         </tbody>
       </table></div>
+      <p class="small text-muted mb-0" id="facTableCount"></p>
       <p class="small text-muted mb-0">Tick every session the faculty can invigilate, then Save sessions.</p>
     </form>
     <form id="removeFacultyForm" method="post" action="{{ url_for('exam_cell.group_faculty', group_id=group.id) }}">
@@ -275,6 +286,44 @@
     });
 
     updateCount();
+  })();
+
+  (function () {
+    var search = document.getElementById('facTableSearch');
+    var filter = document.getElementById('facTableFilter');
+    var rows = document.querySelectorAll('#dutyForm tbody tr');
+    var countMsg = document.getElementById('facTableCount');
+    if (!search || !filter) return;
+
+    function matches(row) {
+      var q = search.value.toLowerCase();
+      var f = filter.value;
+      var name = (row.dataset.name || '').toLowerCase();
+      var emp = (row.dataset.emp || '').toLowerCase();
+      var contact = (row.dataset.contact || '').toLowerCase();
+      var hasDuty = row.querySelector('input[type="checkbox"]:checked') !== null;
+
+      var textOk = q === '' || name.indexOf(q) !== -1 || emp.indexOf(q) !== -1 || contact.indexOf(q) !== -1;
+      var dutyOk = f === 'all' || (f === 'has-duty' && hasDuty) || (f === 'no-duty' && !hasDuty);
+      return textOk && dutyOk;
+    }
+
+    function apply() {
+      var showing = 0;
+      rows.forEach(function (row) {
+        if (matches(row)) {
+          row.style.display = '';
+          showing++;
+        } else {
+          row.style.display = 'none';
+        }
+      });
+      if (countMsg) countMsg.textContent = showing + ' of ' + rows.length + ' shown';
+    }
+
+    search.addEventListener('input', apply);
+    filter.addEventListener('change', apply);
+    apply();
   })();
 </script>
 {% endblock %}
