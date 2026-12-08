@@ -1,0 +1,227 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import csrf_field with context %}
+{% block title %}{{ group.name }} &middot; Invigilation &middot; {{ APP_NAME }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-head__title">{{ group.name }}</h1>
+    <p class="page-head__sub">{{ group.exam_type }} &middot; Semester {{ group.semester }}{% if group.academic_year %} &middot; {{ group.academic_year }}{% endif %} &middot; {{ group.room_ids|length }} room(s)</p>
+  </div>
+  <div class="page-head__actions">
+    <a class="btn btn-outline-secondary btn-pill" href="{{ url_for('exam_cell.invigilation') }}">Back</a>
+    {% if locked %}
+    <span class="badge text-bg-success align-self-center">Finalized</span>
+    {% else %}
+    <button type="button" class="btn btn-outline-primary btn-pill" data-bs-toggle="modal" data-bs-target="#roomsModal"><i class="bi bi-door-open"></i> Rooms</button>
+    {% endif %}
+    <form method="post" action="{{ url_for('exam_cell.group_delete', group_id=group.id) }}" onsubmit="return confirm('Delete this group and all its exams?');">
+      {{ csrf_field() }}
+      <button class="btn btn-outline-danger btn-pill" type="submit"><i class="bi bi-trash"></i> Delete</button>
+    </form>
+    {% if not locked %}
+    <form method="post" action="{{ url_for('exam_cell.finalize_group', group_id=group.id) }}" onsubmit="return confirm('Finalize the group and notify every assigned invigilator?');">
+      {{ csrf_field() }}
+      <button class="btn btn-success btn-pill" type="submit"><i class="bi bi-check2-circle"></i> Finalize &amp; notify</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-md-2"><div class="card-au p-3"><div class="text-muted small">Subjects</div><div class="fs-4 fw-semibold">{{ stats.subjects }}</div></div></div>
+  <div class="col-6 col-md-2"><div class="card-au p-3"><div class="text-muted small">Exam days</div><div class="fs-4 fw-semibold">{{ stats.days }}</div></div></div>
+  <div class="col-6 col-md-2"><div class="card-au p-3"><div class="text-muted small">Sessions</div><div class="fs-4 fw-semibold">{{ stats.sessions }}</div></div></div>
+  <div class="col-6 col-md-2"><div class="card-au p-3"><div class="text-muted small">Rooms</div><div class="fs-4 fw-semibold">{{ stats.rooms }}</div></div></div>
+  <div class="col-6 col-md-2"><div class="card-au p-3"><div class="text-muted small">Faculty selected</div><div class="fs-4 fw-semibold">{{ stats.faculty }}</div></div></div>
+  <div class="col-6 col-md-2"><div class="card-au p-3"><div class="text-muted small">Duties filled</div><div class="fs-4 fw-semibold">{{ stats.filled }}<span class="text-muted fs-6">/{{ stats.required }}</span></div></div></div>
+</div>
+
+<div class="card-au mb-3">
+  <div class="card-au__head"><h2 class="card-au__title"><i class="bi bi-journal-text"></i> Subjects in this group</h2></div>
+  <div class="card-au__body">
+    {% if not exams %}<p class="text-muted mb-0">No subjects in this group.</p>{% else %}
+    <div class="table-responsive"><table class="table-au">
+      <thead><tr><th class="table-au__idx">S.No</th><th>Subject</th><th>Date</th><th>Session</th><th>Time</th><th>Students</th><th class="table-au__actions"></th></tr></thead>
+      <tbody>{% for exam in exams %}
+        <tr>
+          <td class="table-au__idx">{{ loop.index }}</td>
+          <td class="table-au__strong">{{ exam.subject }}</td>
+          <td>{{ exam.exam_date }}</td>
+          <td><span class="badge {{ 'text-bg-warning' if exam.session == 'AN' else 'text-bg-success' }}">{{ exam.session }}</span></td>
+          <td>{{ exam.start_time or '' }}{% if exam.start_time and exam.end_time %}–{{ exam.end_time }}{% endif %}</td>
+          <td>{{ exam.allocations|length }}</td>
+          <td class="table-au__actions"><a class="btn btn-sm btn-outline-primary btn-pill" href="{{ url_for('exam_cell.exam_detail', exam_id=exam.id) }}">Open</a></td>
+        </tr>
+      {% endfor %}</tbody>
+    </table></div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card-au mb-3">
+  <div class="card-au__head d-flex justify-content-between align-items-center">
+    <h2 class="card-au__title mb-0"><i class="bi bi-people"></i> Selected invigilator faculty</h2>
+    <div class="d-flex gap-2">
+      {% if not locked %}
+      <button type="button" class="btn btn-sm btn-outline-primary btn-pill" data-bs-toggle="modal" data-bs-target="#facultyModal"><i class="bi bi-plus-lg"></i> Manage invigilators</button>
+      {% if faculty_rows %}<button type="submit" form="dutyForm" class="btn btn-sm btn-primary btn-pill">Save sessions</button>{% endif %}
+      {% endif %}
+    </div>
+  </div>
+  <div class="card-au__body">
+    {% if not faculty_rows %}
+      <p class="text-muted mb-0">No faculty selected yet. Use Manage invigilators to add department faculty.</p>
+    {% else %}
+    <form id="dutyForm" method="post" action="{{ url_for('exam_cell.group_duty', group_id=group.id) }}">
+      {{ csrf_field() }}
+      <div class="table-responsive"><table class="table-au table-sm align-middle">
+        <thead>
+          <tr>
+            <th class="table-au__idx">S.No</th>
+            <th>Emp ID</th>
+            <th>Name</th>
+            <th>Contact</th>
+            {% for slot in slots %}<th class="text-center">{{ slot.split('|')[0] }}<div class="small text-muted">{{ slot.split('|')[1] }}</div></th>{% endfor %}
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in faculty_rows %}
+          <tr>
+            <td class="table-au__idx">{{ loop.index }}</td>
+            <td>{{ row.user.employee_code or '—' }}</td>
+            <td class="table-au__strong">{{ row.user.name }}</td>
+            <td class="small">{{ row.user.phone or row.user.email or '—' }}</td>
+            {% for slot in slots %}
+            <td class="text-center"><input class="form-check-input" type="checkbox" name="duty_{{ row.user.id }}" value="{{ slot }}" {{ 'checked' if slot in row.slots }} {{ 'disabled' if locked }}></td>
+            {% endfor %}
+            <td>{% if not locked %}<button type="submit" form="removeFacultyForm" name="faculty_id" value="{{ row.user.id }}" class="btn btn-sm btn-outline-danger" title="Remove"><i class="bi bi-x-lg"></i></button>{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table></div>
+      <p class="small text-muted mb-0">Tick every session the faculty can invigilate, then Save sessions.</p>
+    </form>
+    <form id="removeFacultyForm" method="post" action="{{ url_for('exam_cell.group_faculty', group_id=group.id) }}">
+      {{ csrf_field() }}
+      <input type="hidden" name="action" value="remove">
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card-au">
+  <div class="card-au__head d-flex justify-content-between align-items-center">
+    <h2 class="card-au__title mb-0"><i class="bi bi-diagram-3"></i> Room assignment</h2>
+    {% if not locked %}
+    <form method="post" action="{{ url_for('exam_cell.group_assign', group_id=group.id) }}">
+      {{ csrf_field() }}
+      <button class="btn btn-sm btn-primary btn-pill" type="submit"><i class="bi bi-shuffle"></i> Assign rooms</button>
+    </form>
+    {% endif %}
+  </div>
+  <div class="card-au__body">
+    {% if not group.room_ids %}
+      <p class="text-muted mb-0">No rooms in this group. Add rooms first.</p>
+    {% elif not duty_rows %}
+      <p class="text-muted mb-0">No sessions scheduled.</p>
+    {% else %}
+      {% for block in duty_rows %}
+      <div class="mb-3">
+        <div class="fw-semibold mb-2">{{ block.slot.split('|')[0] }} &middot; <span class="badge {{ 'text-bg-warning' if block.slot.endswith('AN') else 'text-bg-success' }}">{{ block.slot.split('|')[1] }}</span></div>
+        <div class="table-responsive"><table class="table-au table-sm align-middle">
+          <thead><tr><th class="table-au__idx">S.No</th><th>Room</th><th>Capacity</th><th>Students</th><th>Invigilators needed</th><th>Assigned faculty</th></tr></thead>
+          <tbody>
+            {% for room in block.rooms %}
+            <tr>
+              <td class="table-au__idx">{{ loop.index }}</td>
+              <td class="table-au__strong">{{ room.name }}</td>
+              <td>{{ room.capacity }}</td>
+              <td>{{ room.students }}</td>
+              <td><span class="badge {{ 'text-bg-warning' if room.required > 1 else 'text-bg-secondary' }}">{{ room.required }}</span></td>
+              <td>
+                {% if room.assigned %}
+                  {% for person in room.assigned %}<span class="badge text-bg-light me-1">{{ person.name }}</span>{% endfor %}
+                {% else %}<span class="text-muted small">Not assigned</span>{% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table></div>
+      </div>
+      {% endfor %}
+    {% endif %}
+  </div>
+</div>
+
+<div class="modal fade" id="facultyModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <form method="post" action="{{ url_for('exam_cell.group_faculty', group_id=group.id) }}">
+      {{ csrf_field() }}
+      <input type="hidden" name="action" value="add">
+      <div class="modal-content">
+        <div class="modal-header"><h5 class="modal-title">Add invigilator faculty</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+        <div class="modal-body">
+          <input class="form-control form-control-sm mb-2" id="facSearch" placeholder="Search name, employee id or email">
+          {% if not available %}<p class="text-muted mb-0">No clash-free faculty left to add.</p>{% else %}
+          <div class="list-group" id="facList">
+            {% for item in available %}
+            <label class="list-group-item fac-item d-flex gap-2 align-items-center" data-text="{{ (item.user.name ~ ' ' ~ (item.user.employee_code or '') ~ ' ' ~ (item.user.email or ''))|lower }}">
+              <input class="form-check-input mt-0" type="checkbox" name="faculty_ids" value="{{ item.user.id }}">
+              <span class="fw-semibold">{{ item.user.name }}</span>
+              <span class="text-muted small">{{ item.user.employee_code or '' }}</span>
+              <span class="ms-auto small text-muted">{{ item.free|length }} free session(s)</span>
+            </label>
+            {% endfor %}
+          </div>
+          {% endif %}
+        </div>
+        <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary btn-pill" type="submit">Add selected</button></div>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="modal fade" id="roomsModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <form method="post" action="{{ url_for('exam_cell.group_rooms', group_id=group.id) }}">
+      {{ csrf_field() }}
+      <div class="modal-content">
+        <div class="modal-header"><h5 class="modal-title">Rooms for this group</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+        <div class="modal-body">
+          <div class="d-flex flex-wrap gap-2">
+            {% for room in rooms %}
+            {% if room.is_active %}
+            <label class="room-chip">
+              <input type="checkbox" name="room_ids" value="{{ room.id }}" {{ 'checked' if room.name in group.room_ids }}>
+              <span>{{ room.name }} <small>({{ room.capacity }})</small></span>
+            </label>
+            {% endif %}
+            {% endfor %}
+          </div>
+          <p class="small text-muted mt-2 mb-0">Changing rooms clears the current assignment.</p>
+        </div>
+        <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary btn-pill" type="submit">Save rooms</button></div>
+      </div>
+    </form>
+  </div>
+</div>
+
+<style>
+  .room-chip input { display: none; }
+  .room-chip span { display:inline-block; padding:.35rem .6rem; border:1px solid var(--au-border-strong); border-radius:.5rem; cursor:pointer; font-size:.85rem; }
+  .room-chip input:checked + span { background: var(--au-primary); color:#fff; border-color: var(--au-primary); }
+</style>
+<script>
+  (function () {
+    var search = document.getElementById('facSearch');
+    if (!search) return;
+    search.addEventListener('input', function () {
+      var q = search.value.toLowerCase();
+      document.querySelectorAll('.fac-item').forEach(function (el) {
+        el.style.display = el.dataset.text.indexOf(q) === -1 ? 'none' : '';
+      });
+    });
+  })();
+</script>
+{% endblock %}

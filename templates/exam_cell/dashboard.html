@@ -8,8 +8,8 @@
     <p class="page-head__sub">Schedule exams, allocate rooms and assign invigilators.</p>
   </div>
   <div class="page-head__actions">
-    <button class="btn btn-primary btn-pill" data-bs-toggle="modal" data-bs-target="#newExamModal">
-      <i class="bi bi-plus-lg"></i> New exam
+    <button class="btn btn-primary btn-pill" data-bs-toggle="modal" data-bs-target="#newGroupModal">
+      <i class="bi bi-plus-lg"></i> New exam group
     </button>
   </div>
 </div>
@@ -61,7 +61,8 @@
           <td>{{ exam.exam_type }}</td>
           <td>{{ exam.exam_date }}<div class="text-muted small">{{ exam.session }}</div></td>
           <td><span class="badge {{ 'text-bg-success' if exam.status == 'finalized' else 'text-bg-secondary' }}">{{ exam.status }}</span></td>
-          <td class="table-au__actions"><a class="btn btn-sm btn-outline-primary btn-pill" href="{{ url_for('exam_cell.exam_detail', exam_id=exam.id) }}">Open</a></td>
+          <td class="table-au__actions"><a class="btn btn-sm btn-outline-primary btn-pill" href="{{ url_for('exam_cell.exam_detail', exam_id=exam.id) }}">Open</a>
+            {% if exam.group_id %}<a class="btn btn-sm btn-outline-secondary btn-pill ms-1" href="{{ url_for('exam_cell.invigilation_detail', group_id=exam.group_id) }}">Invigilation</a>{% endif %}</td>
         </tr>
         {% endfor %}
         </tbody>
@@ -71,32 +72,5 @@
   </div>
 </div>
 
-<div class="modal fade" id="newExamModal" tabindex="-1" aria-hidden="true">
-  <div class="modal-dialog">
-    <div class="modal-content">
-      <form method="post" action="{{ url_for('exam_cell.create_exam') }}">
-        {{ csrf_field() }}
-        <div class="modal-header"><h5 class="modal-title">New Exam</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
-        <div class="modal-body">
-          <div class="mb-2"><label class="form-label">Exam name</label><input class="form-control" name="name" placeholder="Internal Exam 1" required></div>
-          <div class="row g-2">
-            <div class="col-6"><label class="form-label">Type</label><select class="form-select" name="exam_type"><option value="Internal">Internal</option><option value="External">External</option></select></div>
-            <div class="col-6"><label class="form-label">Subject</label>
-              <select class="form-select" name="subject" required>
-                <option value="">Select subject</option>
-                {% for s in subjects %}<option value="{{ s.name }}">{{ s.name }} ({{ s.code }})</option>{% endfor %}
-              </select>
-            </div>
-            <div class="col-6"><label class="form-label">Date</label><input class="form-control" type="date" name="exam_date" required></div>
-            <div class="col-3"><label class="form-label">Start</label><input class="form-control" type="time" name="session_start" required></div>
-            <div class="col-3"><label class="form-label">End</label><input class="form-control" type="time" name="session_end" required></div>
-            <div class="col-6"><label class="form-label">Semester</label><input class="form-control" name="semester" value="{{ semester }}" required></div>
-            <div class="col-6"><label class="form-label">Academic year</label><input class="form-control" name="academic_year" value="{{ academic_year }}" placeholder="2026-27"></div>
-          </div>
-        </div>
-        <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary btn-pill" type="submit">Create</button></div>
-      </form>
-    </div>
-  </div>
-</div>
+{% include 'exam_cell/_group_form.html' %}
 {% endblock %}

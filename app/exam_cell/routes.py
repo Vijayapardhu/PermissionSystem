@@ -5,7 +5,8 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
 from app.models import UserRole
-from app.models.exam import ExamModel
+from app.models.exam import ExamModel, exam_slot, session_code
+from app.models.exam_group import ExamGroup, ExamGroupModel
 from app.models.exam_audit import log_action
 from app.models.user import UserModel
 from app.permissions.pages import permission_required
@@ -14,6 +15,12 @@ from app.utils.push import send_to_user
 from app.utils.security import current_user
 
 exam_cell_bp = Blueprint('exam_cell', __name__, url_prefix='/exam-cell')
+
+
+def _group_locked(group):
+    """A group is locked once every exam in it is finalized."""
+    exams = group.exams()
+    return bool(exams) and all(e.status == 'finalized' for e in exams)
 
 
 def _exam_form_context():
@@ -36,10 +43,35 @@ def _exam_form_context():
     return subjects, academic_year, semester
 
 
+def _group_form_context():
+    """Shared context for the create-group dialog on the dashboard and exams page."""
+    subjects, academic_year, semester = _exam_form_context()
+    from app.models.exam_bhavan import BhavanModel
+    from app.models.exam_room import RoomModel
+    BhavanModel.ensure_defaults()
+    room_list = RoomModel.list_all()
+    grid = []
+    for bhavan in BhavanModel.list_all(active_only=True):
+        floors = []
+        for floor in range(1, bhavan.floors + 1):
+            rooms = [r for r in room_list
+                     if r.is_active and r.building_code == bhavan.code and r.floor == floor]
+            floors.append({'number': floor, 'rooms': rooms})
+        grid.append({'bhavan': bhavan, 'floors': floors})
+    return {
+        'subjects': subjects,
+        'academic_year': academic_year,
+        'semester': semester,
+        'rooms': [r for r in room_list if r.is_active],
+        'grid': grid,
+    }
+
+
 @exam_cell_bp.route('/')
 @permission_required('exam_cell.dashboard')
 def dashboard():
     from app.models.exam_room import RoomModel
+    ExamGroupModel.ensure_legacy()
     all_exams = ExamModel.list_all()
     q = (request.args.get('q') or '').strip().lower()
     status_filter = request.args.get('status') or 'all'
@@ -53,10 +85,12 @@ def dashboard():
     rooms = RoomModel.list_all()
     assigned = set()
     duties = 0
-    for e in all_exams:
-        for fid in (e.invigilators or {}).values():
-            assigned.add(fid)
-            duties += 1
+    for group in ExamGroupModel.list_all():
+        for slot_rooms in (group.assignments or {}).values():
+            for ids in (slot_rooms or {}).values():
+                for fid in ids or []:
+                    assigned.add(fid)
+                    duties += 1
     stats = {
         'total': len(all_exams),
         'draft': sum(1 for e in all_exams if e.status == 'draft'),
@@ -68,45 +102,64 @@ def dashboard():
         'students': len(UserModel.get_students()),
     }
     todays = [e for e in all_exams if str(e.exam_date) == today]
-    subjects, academic_year, semester = _exam_form_context()
+    form_ctx = _group_form_context()
     return render_template('exam_cell/dashboard.html', exams=exams, stats=stats,
-                           todays=todays, subjects=subjects,
-                           academic_year=academic_year, semester=semester,
-                           q=q, status_filter=status_filter)
+                           todays=todays, q=q, status_filter=status_filter,
+                           **form_ctx)
 
 
-@exam_cell_bp.route('/exams/create', methods=['GET', 'POST'])
-@permission_required('exam_cell.create_exam')
-def create_exam():
-    if request.method == 'POST':
-        subject = (request.form.get('subject') or '').strip()
-        exam_date = request.form.get('exam_date') or ''
-        start = (request.form.get('session_start') or '').strip()
-        end = (request.form.get('session_end') or '').strip()
-        session = f'{start}-{end}' if start and end else (request.form.get('session') or '').strip()
-        name = (request.form.get('name') or '').strip()
-        if not subject or not exam_date or not session:
-            flash('Exam name, subject, date and session are required.', 'danger')
-            return redirect(url_for('exam_cell.dashboard'))
-        for existing in ExamModel.list_all():
-            if (existing.subject.lower() == subject.lower()
-                    and existing.exam_date == exam_date
-                    and existing.session == session):
-                flash('An exam with this subject, date and session already exists.', 'danger')
-                return redirect(url_for('exam_cell.dashboard'))
-        exam_id = ExamModel.create(
-            subject,
-            request.form.get('exam_type', 'internal'),
-            exam_date,
-            session,
-            request.form.get('semester', ''),
-            request.form.get('academic_year', ''),
-            name=name,
-        )
-        flash('Exam created. Allocate students and assign invigilators.', 'success')
-        log_action(current_user(), 'create', exam_id, subject)
-        return redirect(url_for('exam_cell.exam_detail', exam_id=exam_id))
-    return redirect(url_for('exam_cell.dashboard'))
+@exam_cell_bp.route('/exams/create', methods=['POST'])
+@permission_required('exam_cell.create_group')
+def create_group():
+    from app.models.exam_room import RoomModel
+    name = (request.form.get('name') or '').strip()
+    exam_type = (request.form.get('exam_type') or 'Internal').strip()
+    semester = (request.form.get('semester') or '').strip()
+    academic_year = (request.form.get('academic_year') or '').strip()
+
+    room_ids = []
+    for rid in request.form.getlist('room_ids'):
+        room = RoomModel.find(rid)
+        if room and room.is_active:
+            room_ids.append(room.name)
+
+    subjects = request.form.getlist('subject')
+    days = request.form.getlist('exam_date')
+    starts = request.form.getlist('start_time')
+    ends = request.form.getlist('end_time')
+    rows = []
+    for i, subject in enumerate(subjects):
+        subject = (subject or '').strip()
+        day = (days[i] if i < len(days) else '').strip()
+        start = (starts[i] if i < len(starts) else '').strip()
+        end = (ends[i] if i < len(ends) else '').strip()
+        if not subject or not day or not start or not end:
+            continue
+        rows.append((subject, day, start, end))
+
+    if not name or not rows or not room_ids:
+        flash('Group name, at least one subject with date and time, and rooms are required.', 'danger')
+        return redirect(url_for('exam_cell.exams'))
+
+    seen = set()
+    for subject, day, start, end in rows:
+        session = 'FN' if start < '12:00' else 'AN'
+        key = (subject.lower(), day, session)
+        if key in seen:
+            flash(f'{subject} already appears twice in this group for {day} {session}.', 'danger')
+            return redirect(url_for('exam_cell.exams'))
+        seen.add(key)
+
+    group_id = ExamGroupModel.create(name, exam_type, semester, academic_year,
+                                     room_ids, created_by=current_user().id)
+    for subject, day, start, end in rows:
+        session = 'FN' if start < '12:00' else 'AN'
+        ExamModel.create(subject, exam_type, day, session, semester, academic_year,
+                         name=name, group_id=group_id,
+                         start_time=start, end_time=end)
+    flash(f'Exam group "{name}" created with {len(rows)} subject(s). Select invigilators next.', 'success')
+    log_action(current_user(), 'create_group', group_id, name)
+    return redirect(url_for('exam_cell.invigilation_detail', group_id=group_id))
 
 
 @exam_cell_bp.route('/exams/<int:exam_id>')
@@ -131,7 +184,14 @@ def exam_detail(exam_id):
                      if r.is_active and r.building_code == bhavan.code and r.floor == floor]
             floors.append({'number': floor, 'rooms': rooms})
         grid.append({'bhavan': bhavan, 'floors': floors})
+    group = ExamGroupModel.find(exam.group_id) if exam.group_id else None
+    group_duty = {}
+    if group:
+        for room, ids in ((group.assignments or {}).get(exam_slot(exam)) or {}).items():
+            group_duty[room] = [u.name for u in
+                                (UserModel.find_by_id(fid) for fid in ids) if u]
     return render_template('exam_cell/exam_detail.html', exam=exam,
+                           group=group, group_duty=group_duty,
                            ranges=ranges, lecturers=lecturers,
                            rooms=room_list, grid=grid,
                            used_faculty=set(exam.invigilators.values()),
@@ -144,21 +204,33 @@ def allocate(exam_id):
     exam = ExamModel.find_by_id(exam_id)
     if not exam:
         return redirect(url_for('exam_cell.dashboard'))
+    if exam.status == 'finalized':
+        flash('This exam is finalized. Allocation is locked.', 'warning')
+        return redirect(url_for('exam_cell.exam_detail', exam_id=exam_id))
     specs = []
-    room_ids = request.form.getlist('room_ids')
-    if room_ids:
+    group = ExamGroupModel.find(exam.group_id) if exam.group_id else None
+    if group and group.room_ids:
         from app.models.exam_room import RoomModel
-        for rid in room_ids:
-            room = RoomModel.find(rid)
-            if room and room.is_active:
+        by_name = {r.name: r for r in RoomModel.list_all()}
+        for name in group.room_ids:
+            room = by_name.get(name)
+            if room:
                 specs.append({'name': room.name, 'capacity': room.capacity})
     else:
-        for line in (request.form.get('rooms') or '').splitlines():
-            if ',' not in line:
-                continue
-            name, cap = line.split(',', 1)
-            if name.strip() and cap.strip().isdigit() and int(cap) > 0:
-                specs.append({'name': name.strip(), 'capacity': int(cap)})
+        room_ids = request.form.getlist('room_ids')
+        if room_ids:
+            from app.models.exam_room import RoomModel
+            for rid in room_ids:
+                room = RoomModel.find(rid)
+                if room and room.is_active:
+                    specs.append({'name': room.name, 'capacity': room.capacity})
+        else:
+            for line in (request.form.get('rooms') or '').splitlines():
+                if ',' not in line:
+                    continue
+                name, cap = line.split(',', 1)
+                if name.strip() and cap.strip().isdigit() and int(cap) > 0:
+                    specs.append({'name': name.strip(), 'capacity': int(cap)})
     if not specs:
         flash('Select at least one room.', 'danger')
         return redirect(url_for('exam_cell.exam_detail', exam_id=exam_id))
@@ -368,22 +440,305 @@ def faculty_directory():
 @exam_cell_bp.route('/exams')
 @permission_required('exam_cell.exams')
 def exams():
-    items = ExamModel.list_all()
+    ExamGroupModel.ensure_legacy()
     q = (request.args.get('q') or '').strip().lower()
-    status_filter = request.args.get('status') or 'all'
     type_filter = request.args.get('type') or 'all'
-    if q:
-        items = [e for e in items
-                 if q in (e.name or '').lower() or q in (e.subject or '').lower()]
-    if status_filter != 'all':
-        items = [e for e in items if e.status == status_filter]
-    if type_filter != 'all':
-        items = [e for e in items if e.exam_type == type_filter]
-    subjects, academic_year, semester = _exam_form_context()
-    return render_template('exam_cell/exams.html', exams=items, q=q,
-                           status_filter=status_filter, type_filter=type_filter,
-                           subjects=subjects, academic_year=academic_year,
-                           semester=semester)
+    rows = []
+    for group in ExamGroupModel.list_all():
+        group_exams = group.exams()
+        subjects = [e.subject for e in group_exams]
+        haystack = ' '.join([group.name] + subjects).lower()
+        if q and q not in haystack:
+            continue
+        if type_filter != 'all' and (group.exam_type or '') != type_filter:
+            continue
+        rows.append({
+            'group': group,
+            'exams': group_exams,
+            'subjects': subjects,
+            'slots': group.slots(),
+            'dates': sorted({s.split('|')[0] for s in group.slots()}),
+            'rooms': len(group.room_ids),
+            'faculty': len(group.duty or {}),
+            'assigned': sum(len(ids or []) for slot_rooms in (group.assignments or {}).values()
+                            for ids in (slot_rooms or {}).values()),
+        })
+    form_ctx = _group_form_context()
+    return render_template('exam_cell/exams.html', rows=rows, q=q,
+                           type_filter=type_filter, **form_ctx)
+
+
+@exam_cell_bp.route('/invigilation')
+@permission_required('exam_cell.invigilation')
+def invigilation():
+    ExamGroupModel.ensure_legacy()
+    q = (request.args.get('q') or '').strip().lower()
+    rows = []
+    for group in ExamGroupModel.list_all():
+        group_exams = group.exams()
+        if q and q not in ' '.join([group.name] + [e.subject for e in group_exams]).lower():
+            continue
+        slots = group.slots()
+        required = sum(group.required(slot, room)
+                       for slot in slots for room in group.room_ids)
+        filled = sum(len(ids or []) for slot_rooms in (group.assignments or {}).values()
+                     for ids in (slot_rooms or {}).values())
+        rows.append({
+            'group': group,
+            'exams': group_exams,
+            'subjects': len(group_exams),
+            'days': len({s.split('|')[0] for s in slots}),
+            'sessions': len(slots),
+            'rooms': len(group.room_ids),
+            'faculty': len(group.duty or {}),
+            'required': required,
+            'filled': filled,
+        })
+    stats = {
+        'groups': len(rows),
+        'exams': sum(r['subjects'] for r in rows),
+        'rooms': sum(r['rooms'] for r in rows),
+        'faculty': sum(r['faculty'] for r in rows),
+        'required': sum(r['required'] for r in rows),
+        'filled': sum(r['filled'] for r in rows),
+    }
+    return render_template('exam_cell/invigilation.html', rows=rows, stats=stats, q=q)
+
+
+@exam_cell_bp.route('/invigilation/<int:group_id>')
+@permission_required('exam_cell.invigilation_detail')
+def invigilation_detail(group_id):
+    group = ExamGroupModel.find(group_id)
+    if not group:
+        flash('Exam group not found.', 'danger')
+        return redirect(url_for('exam_cell.invigilation'))
+    from app.models.exam_room import RoomModel
+    rooms_by_name = {r.name: r for r in RoomModel.list_all()}
+    slots = group.slots()
+    exams = group.exams()
+    faculty_rows = []
+    for key in sorted((group.duty or {}).keys(), key=lambda k: int(k) if str(k).isdigit() else 0):
+        try:
+            person = UserModel.find_by_id(int(key))
+        except (TypeError, ValueError):
+            person = None
+        if not person:
+            continue
+        faculty_rows.append({
+            'user': person,
+            'slots': set(group.faculty_slots(key)),
+        })
+    available = ExamGroupModel.available(group, UserModel.get_lecturers())
+    duty_rows = []
+    for slot in slots:
+        room_rows = []
+        for name in group.room_ids:
+            room = rooms_by_name.get(name)
+            assigned = [UserModel.find_by_id(fid) for fid in group.assigned(slot, name)]
+            room_rows.append({
+                'name': name,
+                'capacity': room.capacity if room else 0,
+                'students': group.students_in(slot, name),
+                'required': group.required(slot, name),
+                'assigned': [u for u in assigned if u],
+            })
+        duty_rows.append({'slot': slot, 'rooms': room_rows})
+    required_total = sum(group.required(s, r) for s in slots for r in group.room_ids)
+    filled_total = sum(len(group.assigned(s, r)) for s in slots for r in group.room_ids)
+    stats = {
+        'subjects': len(exams),
+        'days': len({s.split('|')[0] for s in slots}),
+        'sessions': len(slots),
+        'rooms': len(group.room_ids),
+        'faculty': len(faculty_rows),
+        'required': required_total,
+        'filled': filled_total,
+    }
+    room_choices = RoomModel.list_all()
+    return render_template('exam_cell/invigilation_detail.html', group=group,
+                           exams=exams, slots=slots, faculty_rows=faculty_rows,
+                           available=available, duty_rows=duty_rows, stats=stats,
+                           rooms=room_choices, rooms_by_name=rooms_by_name,
+                           locked=_group_locked(group))
+
+
+@exam_cell_bp.route('/invigilation/<int:group_id>/faculty', methods=['POST'])
+@permission_required('exam_cell.group_faculty')
+def group_faculty(group_id):
+    group = ExamGroupModel.find(group_id)
+    if not group:
+        flash('Exam group not found.', 'danger')
+        return redirect(url_for('exam_cell.invigilation'))
+    if _group_locked(group):
+        flash('This group is finalized. Its invigilation is locked.', 'warning')
+        return redirect(url_for('exam_cell.invigilation_detail', group_id=group_id))
+    action = request.form.get('action', 'add')
+    if action == 'remove':
+        key = (request.form.get('faculty_id') or '').strip()
+        group.duty.pop(key, None)
+        for slot_rooms in (group.assignments or {}).values():
+            for room, ids in list((slot_rooms or {}).items()):
+                slot_rooms[room] = [fid for fid in (ids or []) if str(fid) != key]
+        ExamGroupModel.save(group)
+        flash('Faculty removed from the invigilation pool.', 'success')
+    else:
+        added = 0
+        for key in request.form.getlist('faculty_ids'):
+            key = (key or '').strip()
+            if key.isdigit() and key not in (group.duty or {}):
+                group.duty[key] = []
+                added += 1
+        ExamGroupModel.save(group)
+        flash(f'{added} faculty added. Tick their sessions below.', 'success' if added else 'info')
+    return redirect(url_for('exam_cell.invigilation_detail', group_id=group_id))
+
+
+@exam_cell_bp.route('/invigilation/<int:group_id>/duty', methods=['POST'])
+@permission_required('exam_cell.group_duty')
+def group_duty(group_id):
+    group = ExamGroupModel.find(group_id)
+    if not group:
+        flash('Exam group not found.', 'danger')
+        return redirect(url_for('exam_cell.invigilation'))
+    if _group_locked(group):
+        flash('This group is finalized. Its invigilation is locked.', 'warning')
+        return redirect(url_for('exam_cell.invigilation_detail', group_id=group_id))
+    valid = set(group.slots())
+    new_duty = {}
+    clashes = []
+    for key in list((group.duty or {}).keys()):
+        marked = [s for s in request.form.getlist(f'duty_{key}') if s in valid]
+        try:
+            fid = int(key)
+        except (TypeError, ValueError):
+            continue
+        busy = ExamGroupModel.clashing_slots(group, fid, marked)
+        if busy:
+            person = UserModel.find_by_id(fid)
+            clashes.append(f'{person.name if person else key} ({len(busy)} session(s))')
+            marked = [s for s in marked if s not in busy]
+        new_duty[key] = marked
+    group.duty = new_duty
+    for slot in list((group.assignments or {}).keys()):
+        if not any(slot in marks for marks in new_duty.values()):
+            group.assignments.pop(slot, None)
+    ExamGroupModel.save(group)
+    if clashes:
+        flash('Already invigilating that session elsewhere: ' + ', '.join(clashes) + '.', 'warning')
+    else:
+        flash('Sessions saved.', 'success')
+    return redirect(url_for('exam_cell.invigilation_detail', group_id=group_id))
+
+
+@exam_cell_bp.route('/invigilation/<int:group_id>/assign', methods=['POST'])
+@permission_required('exam_cell.group_assign')
+def group_assign(group_id):
+    group = ExamGroupModel.find(group_id)
+    if not group:
+        flash('Exam group not found.', 'danger')
+        return redirect(url_for('exam_cell.invigilation'))
+    if _group_locked(group):
+        flash('This group is finalized. Its invigilation is locked.', 'warning')
+        return redirect(url_for('exam_cell.invigilation_detail', group_id=group_id))
+    warnings = ExamGroupModel.assign(group)
+    ExamGroupModel.save(group)
+    log_action(current_user(), 'assign_group', group_id, f'{len(warnings)} shortfall(s)')
+    if warnings:
+        flash('Rooms assigned with shortfalls: ' + '; '.join(warnings[:6]), 'warning')
+    else:
+        flash('Rooms assigned. No faculty repeats a room inside this group.', 'success')
+    return redirect(url_for('exam_cell.invigilation_detail', group_id=group_id))
+
+
+@exam_cell_bp.route('/invigilation/<int:group_id>/rooms', methods=['POST'])
+@permission_required('exam_cell.group_rooms')
+def group_rooms(group_id):
+    group = ExamGroupModel.find(group_id)
+    if not group:
+        flash('Exam group not found.', 'danger')
+        return redirect(url_for('exam_cell.invigilation'))
+    if _group_locked(group):
+        flash('This group is finalized. Its invigilation is locked.', 'warning')
+        return redirect(url_for('exam_cell.invigilation_detail', group_id=group_id))
+    from app.models.exam_room import RoomModel
+    names = []
+    for rid in request.form.getlist('room_ids'):
+        room = RoomModel.find(rid)
+        if room and room.is_active:
+            names.append(room.name)
+    if not names:
+        flash('Keep at least one room in the group.', 'danger')
+        return redirect(url_for('exam_cell.invigilation_detail', group_id=group_id))
+    group.room_ids = names
+    group.assignments = {}
+    ExamGroupModel.save(group)
+    flash('Group rooms updated. Assign rooms again.', 'success')
+    return redirect(url_for('exam_cell.invigilation_detail', group_id=group_id))
+
+
+@exam_cell_bp.route('/invigilation/<int:group_id>/finalize', methods=['POST'])
+@permission_required('exam_cell.finalize_exam')
+def finalize_group(group_id):
+    group = ExamGroupModel.find(group_id)
+    if not group:
+        flash('Exam group not found.', 'danger')
+        return redirect(url_for('exam_cell.invigilation'))
+    if _group_locked(group):
+        flash('This group is finalized. Its invigilation is locked.', 'warning')
+        return redirect(url_for('exam_cell.invigilation_detail', group_id=group_id))
+    missing = []
+    for slot in group.slots():
+        for room in group.room_ids:
+            if len(group.assigned(slot, room)) < group.required(slot, room):
+                missing.append(f'{ExamGroup.slot_label(slot)} {room}')
+    if missing:
+        flash('Assign invigilators for: ' + ', '.join(missing[:6])
+              + (' and more.' if len(missing) > 6 else '.'), 'danger')
+        return redirect(url_for('exam_cell.invigilation_detail', group_id=group_id))
+
+    duties = {}
+    for slot, slot_rooms in (group.assignments or {}).items():
+        for room, ids in (slot_rooms or {}).items():
+            for fid in ids or []:
+                duties.setdefault(fid, []).append((slot, room))
+    sent = 0
+    for fid, items in duties.items():
+        person = UserModel.find_by_id(fid)
+        if not person:
+            continue
+        lines = [f'{ExamGroup.slot_label(slot)} - room {room}' for slot, room in items]
+        subject = f'Invigilation Duty - {group.name}'
+        body = (f'Hello {person.name},\n\nYou are assigned for {group.name}.\n\n'
+                + '\n'.join(lines)
+                + '\n\n--\nExam Cell')
+        if person.email and _send(subject, [person.email], body):
+            sent += 1
+        send_to_user(person.id, subject,
+                     f'{len(items)} session(s) for {group.name}', '/faculty/invigilation')
+
+    student_pushes = 0
+    for exam in group.exams():
+        exam.status = 'finalized'
+        exam.email_log.append({'sent': sent})
+        ExamModel.save(exam)
+        for alloc in exam.allocations:
+            student_pushes += send_to_user(
+                alloc.get('student_id'), f'{exam.subject} scheduled',
+                f'{exam.exam_date}, {exam.session}, room {alloc.get("room")}, seat {alloc.get("seat")}',
+                '/exams')
+    flash(f'Group finalized. {sent} faculty email(s), {student_pushes} student push(es).', 'success')
+    log_action(current_user(), 'finalize_group', group_id, f'{sent} emails')
+    return redirect(url_for('exam_cell.invigilation_detail', group_id=group_id))
+
+
+@exam_cell_bp.route('/invigilation/<int:group_id>/delete', methods=['POST'])
+@permission_required('exam_cell.group_delete')
+def group_delete(group_id):
+    group = ExamGroupModel.find(group_id)
+    if group:
+        ExamGroupModel.delete(group)
+        flash('Exam group and its exams deleted.', 'success')
+    return redirect(url_for('exam_cell.invigilation'))
 
 
 @exam_cell_bp.route('/bhavans', methods=['GET', 'POST'])

@@ -8,9 +8,12 @@
     <p class="page-head__sub">{{ exam.subject if exam.name else '' }} {{ '· ' if exam.name else '' }}{{ exam.exam_type }} &middot; {{ exam.exam_date }} &middot; {{ exam.session }} &middot; Semester {{ exam.semester }}</p>
   </div>
   <div class="page-head__actions">
+    {% if group %}
+    <a class="btn btn-outline-primary btn-pill" href="{{ url_for('exam_cell.invigilation_detail', group_id=group.id) }}"><i class="bi bi-person-badge"></i> Invigilation</a>
+    {% endif %}
     <a class="btn btn-outline-secondary btn-pill" href="{{ url_for('exam_cell.dashboard') }}">Back</a>
     <a class="btn btn-outline-primary btn-pill" href="{{ url_for('exam_cell.seating_export', exam_id=exam.id) }}"><i class="bi bi-file-earmark-excel"></i> Seating Excel</a>
-    {% if exam.status != 'finalized' %}
+    {% if exam.status != 'finalized' and not group %}
     <form method="post" action="{{ url_for('exam_cell.finalize', exam_id=exam.id) }}" onsubmit="return confirm('Finalize and email invigilators?');">
       {{ csrf_field() }}
       <button class="btn btn-success btn-pill" type="submit"><i class="bi bi-check2-circle"></i> Finalize &amp; email</button>
@@ -24,6 +27,14 @@
   <div class="card-au__body">
     <form method="post" action="{{ url_for('exam_cell.allocate', exam_id=exam.id) }}" id="allocForm">
       {{ csrf_field() }}
+      {% if group %}
+      <div class="mb-2">
+        <div class="small text-muted mb-1">Rooms come from the exam group.</div>
+        <div class="d-flex flex-wrap gap-2">
+          {% for name in group.room_ids %}<span class="badge text-bg-light">{{ name }}</span>{% endfor %}
+        </div>
+      </div>
+      {% else %}
       <div class="d-flex justify-content-between align-items-center mb-2">
         <label class="form-label mb-0">Select rooms</label>
         <span class="small text-muted">Selected capacity: <strong id="capTotal">0</strong></span>
@@ -51,6 +62,7 @@
         </div>
       </div>
       {% endfor %}
+      {% endif %}
       <button class="btn btn-primary btn-pill" type="submit">Allocate by roll order</button>
     </form>
     <style>
@@ -62,6 +74,7 @@
       (function () {
         var checks = document.querySelectorAll('.room-check');
         var total = document.getElementById('capTotal');
+        if (!total) return;
         function update() {
           var n = 0;
           checks.forEach(function (c) { if (c.checked) n += parseInt(c.dataset.cap || 0, 10); });
@@ -84,6 +97,11 @@
           <td>{{ r['to'] }}</td>
           <td>{{ r['total'] }}</td>
           <td>
+            {% if group %}
+              {% set names = group_duty.get(r['room']) or [] %}
+              {% if names %}{% for n in names %}<span class="badge text-bg-light me-1">{{ n }}</span>{% endfor %}
+              {% else %}<span class="text-muted small">Assign on the group page</span>{% endif %}
+            {% else %}
             <form method="post" action="{{ url_for('exam_cell.assign_invigilator', exam_id=exam.id) }}" class="d-flex gap-1">
               {{ csrf_field() }}
               <input type="hidden" name="room" value="{{ r['room'] }}">
@@ -97,6 +115,7 @@
               </select>
               <button class="btn btn-sm btn-outline-primary" type="submit">Save</button>
             </form>
+            {% endif %}
           </td>
         </tr>
         {% endfor %}

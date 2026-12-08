@@ -18,17 +18,47 @@ class Exam:
     academic_year: str = ''
     name: str = ''
     status: str = 'draft'
+    group_id: Optional[int] = None
+    start_time: str = ''
+    end_time: str = ''
     rooms: list = field(default_factory=list)
     allocations: list = field(default_factory=list)
     invigilators: dict = field(default_factory=dict)
     email_log: list = field(default_factory=list)
 
 
+def session_code(exam):
+    """Return FN or AN for an exam.
+
+    New exams store FN/AN directly. Legacy rows store a start-end range such
+    as ``9:30-12:30``; the start hour decides the session (before noon is FN,
+    and hours below 8 are read as afternoon).
+    """
+    raw = (getattr(exam, 'session', '') or '').strip().upper()
+    if raw in ('FN', 'AN'):
+        return raw
+    start = raw.split('-')[0].strip()
+    try:
+        hour = int(start.split(':')[0])
+    except (ValueError, IndexError):
+        return 'FN'
+    if hour < 8:
+        hour += 12
+    return 'FN' if hour < 12 else 'AN'
+
+
+def exam_slot(exam):
+    """A group slot key: ``YYYY-MM-DD|FN`` or ``YYYY-MM-DD|AN``."""
+    return f'{getattr(exam, "exam_date", "")}|{session_code(exam)}'
+
+
+
 class ExamModel:
     COLLECTION = 'exams'
 
     @staticmethod
-    def create(subject, exam_type, exam_date, session, semester, academic_year='', name=''):
+    def create(subject, exam_type, exam_date, session, semester, academic_year='',
+               name='', group_id=None, start_time='', end_time=''):
         doc_id = store.next_id(ExamModel.COLLECTION)
         store.insert(ExamModel.COLLECTION, {
             'name': (name or '').strip(),
@@ -39,6 +69,9 @@ class ExamModel:
             'semester': semester,
             'academic_year': academic_year,
             'status': 'draft',
+            'group_id': group_id,
+            'start_time': (start_time or '').strip(),
+            'end_time': (end_time or '').strip(),
             'rooms': [],
             'allocations': [],
             'invigilators': {},
@@ -61,6 +94,9 @@ class ExamModel:
             semester=row.get('semester', ''),
             academic_year=row.get('academic_year', ''),
             status=row.get('status', 'draft'),
+            group_id=row.get('group_id'),
+            start_time=row.get('start_time', ''),
+            end_time=row.get('end_time', ''),
             rooms=row.get('rooms', []),
             allocations=row.get('allocations', []),
             invigilators=row.get('invigilators', {}),
@@ -74,13 +110,16 @@ class ExamModel:
             out.append(Exam(
                 id=row.get('id') or row.get('doc_id'),
                 name=row.get('name', ''),
-            subject=row.get('subject', ''),
+                subject=row.get('subject', ''),
                 exam_type=row.get('exam_type', ''),
                 exam_date=row.get('exam_date', ''),
                 session=row.get('session', ''),
                 semester=row.get('semester', ''),
                 academic_year=row.get('academic_year', ''),
                 status=row.get('status', 'draft'),
+                group_id=row.get('group_id'),
+                start_time=row.get('start_time', ''),
+                end_time=row.get('end_time', ''),
                 rooms=row.get('rooms', []),
                 allocations=row.get('allocations', []),
                 invigilators=row.get('invigilators', {}),
@@ -100,6 +139,9 @@ class ExamModel:
             'semester': exam.semester,
             'academic_year': exam.academic_year,
             'status': exam.status,
+            'group_id': exam.group_id,
+            'start_time': exam.start_time,
+            'end_time': exam.end_time,
             'rooms': exam.rooms,
             'allocations': exam.allocations,
             'invigilators': exam.invigilators,

@@ -1,0 +1,58 @@
+{% extends 'base.html' %}
+{% block title %}Invigilation &middot; {{ APP_NAME }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-head__title">Invigilation</h1>
+    <p class="page-head__sub">Open an exam group to select invigilators and assign them to rooms.</p>
+  </div>
+  <div class="page-head__actions">
+    <a class="btn btn-outline-secondary btn-pill" href="{{ url_for('exam_cell.exams') }}"><i class="bi bi-calendar-event"></i> Exams</a>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-md-2"><div class="card-au p-3"><div class="text-muted small">Exam groups</div><div class="fs-4 fw-semibold">{{ stats.groups }}</div></div></div>
+  <div class="col-6 col-md-2"><div class="card-au p-3"><div class="text-muted small">Subject exams</div><div class="fs-4 fw-semibold">{{ stats.exams }}</div></div></div>
+  <div class="col-6 col-md-2"><div class="card-au p-3"><div class="text-muted small">Rooms in use</div><div class="fs-4 fw-semibold">{{ stats.rooms }}</div></div></div>
+  <div class="col-6 col-md-2"><div class="card-au p-3"><div class="text-muted small">Faculty selected</div><div class="fs-4 fw-semibold">{{ stats.faculty }}</div></div></div>
+  <div class="col-6 col-md-2"><div class="card-au p-3"><div class="text-muted small">Duties filled</div><div class="fs-4 fw-semibold">{{ stats.filled }}<span class="text-muted fs-6">/{{ stats.required }}</span></div></div></div>
+</div>
+
+<div class="card-au"><div class="card-au__body">
+  <form method="get" class="row g-2 align-items-end mb-3">
+    <div class="col-md-6"><input class="form-control form-control-sm" name="q" value="{{ q }}" placeholder="Search group or subject"></div>
+    <div class="col-md-2"><button class="btn btn-primary btn-sm btn-pill w-100">Go</button></div>
+  </form>
+
+  {% if not rows %}<p class="text-muted mb-0">No exam groups yet.</p>{% else %}
+  <div class="row g-3">
+    {% for row in rows %}
+    <div class="col-md-6 col-xl-4">
+      <div class="card-au h-100">
+        <div class="card-au__body d-flex flex-column h-100">
+          <div class="d-flex justify-content-between align-items-start">
+            <div>
+              <div class="fw-semibold">{{ row.group.name }}</div>
+              <div class="text-muted small">{{ row.group.exam_type }} &middot; Sem {{ row.group.semester }}{% if row.group.academic_year %} &middot; {{ row.group.academic_year }}{% endif %}</div>
+            </div>
+            <span class="badge {{ 'text-bg-success' if row.filled >= row.required and row.required else 'text-bg-secondary' }}">{{ row.filled }}/{{ row.required }}</span>
+          </div>
+          <div class="d-flex flex-wrap gap-2 my-3 small text-muted">
+            <span><i class="bi bi-journal-text"></i> {{ row.subjects }} subjects</span>
+            <span><i class="bi bi-calendar3"></i> {{ row.days }} days</span>
+            <span><i class="bi bi-clock"></i> {{ row.sessions }} sessions</span>
+            <span><i class="bi bi-door-open"></i> {{ row.rooms }} rooms</span>
+            <span><i class="bi bi-people"></i> {{ row.faculty }} faculty</span>
+          </div>
+          <div class="mt-auto">
+            <a class="btn btn-primary btn-sm btn-pill w-100" href="{{ url_for('exam_cell.invigilation_detail', group_id=row.group.id) }}">Open group</a>
+          </div>
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div></div>
+{% endblock %}
