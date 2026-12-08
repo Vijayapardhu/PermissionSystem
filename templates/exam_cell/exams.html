@@ -8,7 +8,7 @@
   </div>
   <div class="page-head__actions">
     <a class="btn btn-outline-primary btn-pill" href="{{ url_for('exam_cell.invigilation') }}"><i class="bi bi-person-badge"></i> Invigilation</a>
-    <button type="button" class="btn btn-primary btn-pill" data-bs-toggle="modal" data-bs-target="#newGroupModal"><i class="bi bi-plus-lg"></i> New exam group</button>
+    <a class="btn btn-primary btn-pill" href="{{ url_for('exam_cell.create_group') }}"><i class="bi bi-plus-lg"></i> New exam group</a>
   </div>
 </div>
 
@@ -42,5 +42,4 @@
   {% endif %}
 </div></div>
 
-{% include 'exam_cell/_group_form.html' %}
 {% endblock %}

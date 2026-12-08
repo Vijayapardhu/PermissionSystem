@@ -108,9 +108,11 @@ def dashboard():
                            **form_ctx)
 
 
-@exam_cell_bp.route('/exams/create', methods=['POST'])
+@exam_cell_bp.route('/exams/create', methods=['GET', 'POST'])
 @permission_required('exam_cell.create_group')
 def create_group():
+    if request.method == 'GET':
+        return render_template('exam_cell/create_group.html', **_group_form_context())
     from app.models.exam_room import RoomModel
     name = (request.form.get('name') or '').strip()
     exam_type = (request.form.get('exam_type') or 'Internal').strip()
@@ -139,7 +141,7 @@ def create_group():
 
     if not name or not rows or not room_ids:
         flash('Group name, at least one subject with date and time, and rooms are required.', 'danger')
-        return redirect(url_for('exam_cell.exams'))
+        return redirect(url_for('exam_cell.create_group'))
 
     seen = set()
     for subject, day, start, end in rows:
@@ -147,7 +149,7 @@ def create_group():
         key = (subject.lower(), day, session)
         if key in seen:
             flash(f'{subject} already appears twice in this group for {day} {session}.', 'danger')
-            return redirect(url_for('exam_cell.exams'))
+            return redirect(url_for('exam_cell.create_group'))
         seen.add(key)
 
     group_id = ExamGroupModel.create(name, exam_type, semester, academic_year,

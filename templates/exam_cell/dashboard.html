@@ -8,9 +8,9 @@
     <p class="page-head__sub">Schedule exams, allocate rooms and assign invigilators.</p>
   </div>
   <div class="page-head__actions">
-    <button class="btn btn-primary btn-pill" data-bs-toggle="modal" data-bs-target="#newGroupModal">
+    <a class="btn btn-primary btn-pill" href="{{ url_for('exam_cell.create_group') }}">
       <i class="bi bi-plus-lg"></i> New exam group
-    </button>
+    </a>
   </div>
 </div>
 
@@ -72,5 +72,4 @@
   </div>
 </div>
 
-{% include 'exam_cell/_group_form.html' %}
 {% endblock %}
