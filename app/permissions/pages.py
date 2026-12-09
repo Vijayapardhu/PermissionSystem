@@ -61,6 +61,9 @@ PUBLIC_ENDPOINTS = frozenset({
     'favicon',
     'static',
     'service_worker',
+    # The extension's read-only lookup. Carries no session by design -- see the
+    # view -- and answers only whether the roll numbers it is handed are excused.
+    'faculty.api_permissions_on',
 })
 
 # page key -> roles allowed to open it.

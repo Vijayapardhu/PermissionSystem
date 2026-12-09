@@ -1593,6 +1593,58 @@ def _permissions_for_date(members, on_date: date):
     return by_student, excused_member_ids
 
 
+# How many roll numbers one lookup may ask about. The extension sends one
+# attendance sheet's roster, so this sits far above any real sheet and only
+# stops a hand-rolled request enumerating the department.
+MAX_PERMISSION_LOOKUP_ROLLS = 500
+
+
+@faculty_bp.route('/api/permissions-on')
+def api_permissions_on():
+    """Which of these roll numbers have an approved permission on a date.
+
+    Public, with no session: the extension calls it straight from the browser.
+    What comes back is deliberately thin -- the roll, the name and the window of
+    the permission, never a reason or a proof -- so a stray query learns only
+    that a roll number is excused today, which is the same fact the extension
+    puts on the attendance sheet in front of the class.
+
+    It exists because the extension fills the college's own attendance sheet,
+    where students are matched by roll number and need not sit in any class the
+    signed-in lecturer owns; the class-scoped reader on the class page cannot
+    see those students at all. See the extension's README.
+    """
+    on_date = _parse_date(request.args.get('date'), date.today())
+
+    wanted = []
+    seen = set()
+    for raw in (request.args.get('rolls') or '').split(','):
+        roll = raw.strip().upper()
+        if roll and roll not in seen:
+            seen.add(roll)
+            wanted.append(roll)
+    wanted = wanted[:MAX_PERMISSION_LOOKUP_ROLLS]
+
+    if not wanted:
+        return jsonify({'date': on_date.isoformat(), 'count': 0, 'students': []})
+
+    students = []
+    for record in PermissionModel.get_today_approved(on_date):
+        roll = (record.student_roll_number or '').upper()
+        if roll not in seen:
+            continue
+        students.append({
+            'roll': record.student_roll_number,
+            'name': record.student_name,
+            'start': record.start_date.isoformat() if record.start_date else None,
+            'end': record.end_date.isoformat() if record.end_date else None,
+            'type': record.permission_type.value,
+        })
+
+    students.sort(key=lambda entry: entry['roll'] or '')
+    return jsonify({'date': on_date.isoformat(), 'count': len(students),
+                    'students': students})
+
 
 @faculty_bp.route('/requests')
 @permission_required('faculty.requests_browser')
