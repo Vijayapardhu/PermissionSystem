@@ -9,62 +9,97 @@
   <header class="head">
     <span class="head__mark"><i class="bi bi-lightning-charge-fill"></i></span>
     <h1>Faculty assistant</h1>
-    <!-- The portal address is a one-time setting, so it collapses to the host
-         once set rather than taking half the popup for the rest of its life.
-         An HTML comment and not a Jinja one: Chrome serves this file as-is, and
-         a Jinja comment is rendered as literal text. -->
-    <details class="setup" id="setup">
-      <summary class="setup__summary" id="setup-summary">
-        <span class="setup__host" id="setup-host">set up</span>
-        <i class="bi bi-chevron-down setup__chevron" aria-hidden="true"></i>
-      </summary>
-      <div class="setup__body">
-        <label class="label" for="portal">Portal address</label>
-        <div class="row">
-          <input id="portal" type="url" spellcheck="false"
-                 placeholder="http://127.0.0.1:5000">
-          <button id="save-portal" class="btn">Save</button>
-        </div>
-        <div class="row row-tight">
-          <button id="detect" class="btn btn-quiet">
-            <i class="bi bi-crosshair"></i> Detect from this tab
-          </button>
-          <button id="grant" class="btn btn-quiet">
-            <i class="bi bi-shield-check"></i> Allow on this site
-          </button>
-        </div>
-        <p class="hint" id="setup-hint"></p>
-      </div>
-    </details>
+    <span class="head__state" id="state" data-state="off"
+          title="Portal not set up"></span>
   </header>
+
+  <!-- One line that says what to do next, and never a second. Everything it
+       can be told to do lives in the disclosure below it. -->
+  <p class="status" id="status">
+    <i class="bi bi-info-circle" aria-hidden="true"></i>
+    <span id="status-text">Set your portal address, then open the college's
+      attendance sheet.</span>
+  </p>
+
+  <details class="setup" id="setup">
+    <summary class="setup__summary">
+      <i class="bi bi-gear" aria-hidden="true"></i>
+      <span class="setup__host" id="setup-host">set up</span>
+      <i class="bi bi-chevron-down setup__chevron" aria-hidden="true"></i>
+    </summary>
+    <div class="setup__body">
+      <label class="label" for="portal">Portal address</label>
+      <div class="row">
+        <input id="portal" type="url" spellcheck="false"
+               placeholder="https://permission.example.com">
+        <button id="save-portal" class="btn">Save</button>
+      </div>
+      <div class="row row-tight">
+        <button id="detect" class="btn btn-quiet">
+          <i class="bi bi-crosshair" aria-hidden="true"></i> Detect from tab
+        </button>
+        <button id="grant" class="btn btn-quiet">
+          <i class="bi bi-shield-check" aria-hidden="true"></i> Allow on site
+        </button>
+      </div>
+      <div class="row row-tight">
+        <button id="login" class="btn btn-quiet">
+          <i class="bi bi-box-arrow-in-right" aria-hidden="true"></i>
+          Log in to the portal
+        </button>
+      </div>
+      <p class="hint" id="setup-hint"></p>
+    </div>
+  </details>
+
+  <section class="hero">
+    <h2 class="hero__title">Fill the college sheet</h2>
+    <p class="hero__text">
+      Open a class's attendance sheet on
+      <strong>info.aec.edu.in</strong>. A panel appears above the table and marks
+      the students on permission. You read it and press
+      <strong>Save Attendance</strong> &mdash; the extension never saves.
+    </p>
+  </section>
+
+  <section class="hero hero--helper">
+    <h2 class="hero__title">Attendance helper</h2>
+    <p class="hero__text">
+      Step through the class one student at a time &mdash; photo, name, roll
+      &mdash; and mark each <strong>Present</strong> or <strong>Absent</strong>.
+      At the end you get the absent list and one <strong>Fill</strong> button.
+      Separate from permissions.
+    </p>
+    <button id="helper" class="btn btn-primary" type="button">
+      <i class="bi bi-person-badge" aria-hidden="true"></i>
+      Start attendance helper
+    </button>
+  </section>
 
   <section class="list-head">
     <span id="list-title">Your classes</span>
     <div class="list-head__actions">
-      <button id="reload" class="mini" title="Read the page again"
-              aria-label="Read the page again">
-        <i class="bi bi-arrow-clockwise"></i>
+      <button id="reload" class="mini" title="Read the classes page again"
+              aria-label="Read the classes page again">
+        <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
       </button>
-      <button id="open-classes" class="mini" title="Open the classes page"
-              aria-label="Open the classes page">
-        <i class="bi bi-box-arrow-up-right"></i>
+      <button id="open-classes" class="mini" title="Open My Classes in the portal"
+              aria-label="Open My Classes in the portal">
+        <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>
       </button>
     </div>
   </section>
 
   <ul id="classes" class="list"></ul>
   <p id="empty" class="empty">
-    <i class="bi bi-people"></i>
+    <i class="bi bi-people" aria-hidden="true"></i>
     <span id="empty-text">Open <strong>My Classes</strong> in the portal, then
       press the refresh button above.</span>
   </p>
 
-  {# The inspector works on any page, including the college's own attendance
-     system, so it sits below the class list rather than inside the setup
-     panel -- it is not about the portal and must not read as such. #}
   <section class="tools">
     <button id="inspect" class="tools__btn" type="button">
-      <i class="bi bi-search-heart"></i>
+      <i class="bi bi-search-heart" aria-hidden="true"></i>
       <span>Inspect this page</span>
     </button>
     <p class="tools__hint">Works on any site. Read-only &mdash; it reports what
@@ -72,9 +107,9 @@
   </section>
 
   <footer class="foot">
-    <i class="bi bi-info-circle" aria-hidden="true"></i>
-    <span>This popup only opens the attendance sheet. On that page the panel
-      marks the permission students &mdash; and never presses save.</span>
+    <i class="bi bi-shield-lock" aria-hidden="true"></i>
+    <span>Nothing is recorded for you. On a sheet the panel only sets the tick
+      boxes; saving is yours.</span>
   </footer>
 
   <script src="popup.js"></script>

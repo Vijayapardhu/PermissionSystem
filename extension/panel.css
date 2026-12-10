@@ -258,3 +258,51 @@
   background: #1e2838;
   box-shadow: inset 0 0 0 1px var(--au-line);
 }
+
+/* ---- the permission students, on the ECAP sheet ------------------------ */
+
+#au-assistant-panel .au-a__list {
+  border-top: 1px solid var(--au-line);
+}
+
+#au-assistant-panel .au-a__list summary {
+  padding: .5rem .95rem;
+  font-size: .78rem;
+  font-weight: 600;
+  color: var(--au-brand);
+  cursor: pointer;
+  list-style: none;
+}
+
+#au-assistant-panel .au-a__list summary::-webkit-details-marker {
+  display: none;
+}
+
+#au-assistant-panel [data-au-list-body] {
+  padding: 0 .95rem .7rem;
+  max-height: 12rem;
+  overflow: auto;
+}
+
+#au-assistant-panel .au-a__student {
+  display: flex;
+  gap: .6rem;
+  padding: .18rem 0;
+  font-size: .8rem;
+  border-top: 1px dashed var(--au-line);
+}
+
+#au-assistant-panel .au-a__student code {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--au-ink);
+  min-width: 8.5rem;
+}
+
+#au-assistant-panel .au-a__student span {
+  color: var(--au-muted);
+}
+
+/* Retry is toggled with the `hidden` attribute. Stated explicitly so a rule of
+   ours can never out-specify its display:none. */
+#au-assistant-panel [hidden] { display: none !important; }

@@ -1,0 +1,12 @@
+{
+  "name": "faculty-assistant-tests",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Runs the extension's page code (inspect.js, ecap.js) against a saved copy of the real college attendance sheet.",
+  "scripts": {
+    "test": "node ecap.test.js && node helper.test.js"
+  },
+  "devDependencies": {
+    "jsdom": "^31.0.0"
+  }
+}

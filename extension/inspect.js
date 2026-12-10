@@ -9,12 +9,23 @@
 // So: nothing here writes to the page. It reports what it found and hands back
 // JSON, and the adapter is written against that report rather than against an
 // assumption. Nothing on the page is modified, submitted, or even focused.
+//
+// ECAP puts the roster in a child frame (the shell is main.aspx, the table is
+// facultyattendance.aspx inside it). The extension is injected into the top
+// frame, so analysis climbs into same-origin frames and reports whichever one
+// actually holds the roster; otherwise the report describes the shell and says
+// -- wrongly -- that there is nothing here.
 
 (function () {
   if (document.getElementById('__auInspectorHost')) return;
 
   var MAX_ROWS_REPORTED = 6;
   var MAX_HTML_REPORTED = 1400;
+
+  // The document analysis reads from. Defaults to the page the extension was
+  // injected into, and is re-pointed at a child frame by analyse() when the
+  // roster lives there.
+  var DOC = document;
 
   // Ordered most specific first: the first pattern that matches is the one
   // reported as the page's roll-number format. Every pattern's hit count is
@@ -33,13 +44,13 @@
   // ------------------------------------------------------------- gathering
 
   function controls() {
-    return Array.prototype.slice.call(document.querySelectorAll(
+    return Array.prototype.slice.call(DOC.querySelectorAll(
       'input[type="checkbox"], input[type="radio"], select'));
   }
 
   function labelFor(control) {
     if (control.id) {
-      var forLabel = document.querySelector('label[for="' + cssEscape(control.id) + '"]');
+      var forLabel = DOC.querySelector('label[for="' + cssEscape(control.id) + '"]');
       if (forLabel) return tidy(forLabel.textContent);
     }
     var wrapping = control.closest('label');
@@ -71,7 +82,7 @@
     var found = control.closest('tr, li, [role="row"]');
     if (found) return found;
     var node = control.parentElement;
-    while (node && node !== document.body) {
+    while (node && node !== DOC.body) {
       var inside = node.querySelectorAll(
         'input[type="checkbox"], input[type="radio"]');
       if (inside.length === 1) return node;
@@ -144,14 +155,74 @@
     };
   }
 
+  // --------------------------------------------------------------- frames
+
+  // How many controls a document holds -- the yardstick for "which frame is the
+  // roster", since the shell page's one checkbox is the menu toggle and the
+  // roster frame has one per student.
+  function countControlsIn(doc) {
+    try {
+      return doc.querySelectorAll(
+        'input[type="checkbox"], input[type="radio"], select').length;
+    } catch (error) {
+      return 0;
+    }
+  }
+
+  // Every same-origin frame under `doc`, breadth-first and depth-limited. A
+  // cross-origin frame throws on contentDocument and is skipped rather than
+  // reported as empty.
+  function framesIn(doc, depth) {
+    var out = [];
+    if (depth > 2) return out;
+    var nodes;
+    try { nodes = doc.querySelectorAll('iframe, frame'); } catch (error) { return out; }
+    Array.prototype.forEach.call(nodes, function (node) {
+      var child = null;
+      try { child = node.contentDocument; } catch (error) { child = null; }
+      if (!child) return;
+      out.push(child);
+      out = out.concat(framesIn(child, depth + 1));
+    });
+    return out;
+  }
+
+  // The document with the most controls: the top page, or a child frame that
+  // out-controls it. Ties keep the shallower one.
+  function pickDocument() {
+    var best = document;
+    var bestCount = countControlsIn(document);
+    framesIn(document, 0).forEach(function (doc) {
+      var count = countControlsIn(doc);
+      if (count > bestCount) { best = doc; bestCount = count; }
+    });
+    return best;
+  }
+
+  // A readable name for a frame, so the report says where the roster was found.
+  function frameLabel(doc) {
+    var nodes = document.querySelectorAll('iframe, frame');
+    for (var i = 0; i < nodes.length; i++) {
+      var child = null;
+      try { child = nodes[i].contentDocument; } catch (error) { child = null; }
+      if (child === doc) {
+        return tidy(nodes[i].id || nodes[i].name ||
+          nodes[i].getAttribute('src') || 'child frame');
+      }
+    }
+    return 'child frame';
+  }
+
   // ------------------------------------------------------------- the report
 
-  function analyse() {
+  function analyse(doc) {
+    DOC = doc || document;
     var all = controls();
     var report = {
-      url: location.href,
-      title: tidy(document.title),
-      theme: document.documentElement.getAttribute('data-bs-theme') || '',
+      url: (DOC.location && DOC.location.href) || location.href,
+      frame: DOC === document ? 'top' : frameLabel(DOC),
+      title: tidy(DOC.title),
+      theme: DOC.documentElement.getAttribute('data-bs-theme') || '',
       controls: {},
       rollNumbers: { tried: [], pattern: null, examples: [] },
       rows: { total: 0, withRoll: 0, ticked: 0, reported: [] },
@@ -237,7 +308,7 @@
     // What the page already has ticked. This is the question that decides what
     // "fill the permission" has to undo, so it is reported in full.
     report.alreadyTicked = Array.prototype.slice.call(
-      document.querySelectorAll('input:checked')).slice(0, 10).map(function (c) {
+      DOC.querySelectorAll('input:checked')).slice(0, 10).map(function (c) {
         var row = rowOf(c);
         var group = row ? rows.get(row) || [c] : [c];
         return {
@@ -249,7 +320,7 @@
         };
       });
 
-    Array.prototype.forEach.call(document.querySelectorAll('table'),
+    Array.prototype.forEach.call(DOC.querySelectorAll('table'),
       function (table, i) {
         var headers = Array.prototype.map.call(
           table.querySelectorAll('thead th'),
@@ -352,6 +423,9 @@
     }
 
     row('Page', report.title || '(no title)');
+    if (report.frame && report.frame !== 'top') {
+      row('Found in', report.frame);
+    }
     row('Checkboxes', String(report.controls.checkbox || 0));
     row('Radios', String(report.controls.radio || 0));
     row('Selects', String(report.controls.select || 0));
@@ -470,16 +544,23 @@
   // without a shadow root in the way.
   window.__auInspect = analyse;
 
+  // Analysed document is chosen once, so the report and the raw fallback below
+  // describe the same frame even if the page re-renders between the two calls.
+  var target = pickDocument();
+
   try {
-    render(analyse());
+    render(analyse(target));
   } catch (error) {
     // A page this hostile should still leave the user with something.
     var plain = document.createElement('pre');
     plain.style.cssText = 'position:fixed;top:12px;right:12px;z-index:2147483647;' +
       'max-width:520px;max-height:60vh;overflow:auto;background:#111a2b;color:#e8edf5;' +
       'border:1px solid #2c3a52;border-radius:8px;padding:12px;font:12px/1.5 monospace';
+    var fallback = '';
+    try { fallback = JSON.stringify(analyse(target), null, 2); }
+    catch (inner) { fallback = '(could not re-run analysis: ' + inner.message + ')'; }
     plain.textContent = 'Inspector could not render: ' + error.message +
-      '\n\n' + JSON.stringify(analyse(), null, 2);
+      '\n\n' + fallback;
     document.documentElement.appendChild(plain);
   }
 }());

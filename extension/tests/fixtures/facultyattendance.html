@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html>
+<head><title>Untitled Page</title></head>
+<body>
+<!--
+  A saved copy of the roster the college renders inside
+  ACADEMICS/facultyattendance.aspx, as captured from a live sheet. The shell
+  around this is main.aspx (built inline by ecap.test.js); the table here is the
+  frame ecap.js and inspect.js reach into.
+
+  Captured row shape, verbatim from the live page, is the first student row:
+    <tr class="evenRow"><td align="center">1</td>
+      <td><input type="checkbox" checked="checked" data-name="student"></td>
+      <td align="center">25B11CS113</td>
+      <td align="left">BODDAPATI R S L D VAGDEVI</td>
+      <td align="center"><input type="checkbox" data-name="student_period"
+        data-info="1252034|6|15:00:00|15:50:00" disabled="disabled"
+        onclick="onClassAttendancePeriodCheckClick(2,this)"></td></tr>
+-->
+<div id="lblhead"><font size="2">
+  CSE-IV SEMESTER, 2501MA09-PROBABILITY &amp; STATISTICS ATTENDANCE
+</font></div>
+
+<table cellpadding="0" cellspacing="0">
+  <tr>
+    <td>
+      <div style="display:flex;gap:3px">
+        <div class="tickimage"></div>
+        <input type="radio" id="radabsent" name="radtype" value="A" checked="checked"><span style="font-size:16px;color:Red"><b>Absentees</b></span>
+        <input type="radio" id="radpresent" name="radtype" value="P"><span style="font-size:16px;color:Red"><b>Presentees</b></span>
+      </div>
+    </td>
+  </tr>
+</table>
+
+<table width="100%" cellpadding="2" cellspacing="0" id="tblAttendance">
+  <tbody>
+    <tr class="thRow">
+      <td align="center"><b>S.NO</b></td>
+      <td align="center"></td>
+      <td align="center"><b>ROLL_NO</b></td>
+      <td align="left"><b>STUDENT NAME</b></td>
+      <td align="center"><b>03:00 PM-03:50 PM</b><br>
+        <input type="checkbox"></td>
+    </tr>
+    <tr class="evenRow"><td align="center">1</td><td><input type="checkbox" checked="checked" data-name="student"></td><td align="center">25B11CS113</td><td align="left">BODDAPATI R S L D VAGDEVI</td><td align="center"><input type="checkbox" data-name="student_period" data-info="1252034|6|15:00:00|15:50:00" disabled="disabled"></td></tr>
+    <tr><td align="center">2</td><td><input type="checkbox" checked="checked" data-name="student"></td><td align="center">25B11CS334</td><td align="left">GUTTIKONDA DIVYA SRI</td><td align="center"><input type="checkbox" data-name="student_period" data-info="1252151|6|15:00:00|15:50:00" disabled="disabled"></td></tr>
+    <tr class="evenRow"><td align="center">3</td><td><input type="checkbox" checked="checked" data-name="student"></td><td align="center">25B11CS348</td><td align="left">JANGA SRAVYA RATNA HARSHA</td><td align="center"><input type="checkbox" data-name="student_period" data-info="1252156|6|15:00:00|15:50:00" disabled="disabled"></td></tr>
+    <tr><td align="center">4</td><td><input type="checkbox" checked="checked" data-name="student"></td><td align="center">25B11CS596</td><td align="left">MEDISETTI SRI SAI MANIKANTA</td><td align="center"><input type="checkbox" data-name="student_period" data-info="1252280|6|15:00:00|15:50:00" disabled="disabled"></td></tr>
+    <tr class="evenRow"><td align="center">5</td><td><input type="checkbox" checked="checked" data-name="student"></td><td align="center">25B11CS700</td><td align="left">PALIVELA PRAHARSHA SAI CHARAN</td><td align="center"><input type="checkbox" data-name="student_period" data-info="1252332|6|15:00:00|15:50:00" disabled="disabled"></td></tr>
+    <tr><td align="center">6</td><td><input type="checkbox" checked="checked" data-name="student"></td><td align="center">25B11CS737</td><td align="left">PEESAPATI BALA SHANMUKHA ADITHYA</td><td align="center"><input type="checkbox" data-name="student_period" data-info="1251461|6|15:00:00|15:50:00" disabled="disabled"></td></tr>
+    <tr class="evenRow"><td align="center">7</td><td><input type="checkbox" checked="checked" data-name="student"></td><td align="center">25B11CS876</td><td align="left">SHAIK ABUBAKAR SIDDIQ</td><td align="center"><input type="checkbox" data-name="student_period" data-info="1251692|6|15:00:00|15:50:00" disabled="disabled"></td></tr>
+    <tr><td align="center">8</td><td><input type="checkbox" checked="checked" data-name="student"></td><td align="center">25B11CS972</td><td align="left">UPPU AKSHAYA</td><td align="center"><input type="checkbox" data-name="student_period" data-info="1251831|6|15:00:00|15:50:00" disabled="disabled"></td></tr>
+  </tbody>
+</table>
+
+<input type="button" value="Save Attendance" class="buttonStyle">
+<input type="button" value="Class work" class="buttonStyle">
+</body>
+</html>

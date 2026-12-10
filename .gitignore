@@ -14,6 +14,10 @@ Thumbs.db
 .idea/
 .vscode/
 
+# Node tooling for the extension's jsdom tests
+node_modules/
+package-lock.json
+
 # SSH keys and certificates must never be committed
 *.key
 *.pem

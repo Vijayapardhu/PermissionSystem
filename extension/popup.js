@@ -1,9 +1,7 @@
-// The popup: point it at the portal, read the lecturer's classes off the page
-// they are already on, and open one class's attendance sheet.
-//
-// Everything runs through `activeTab` + `scripting` on the tab the lecturer is
-// looking at, so the extension cannot read a tab it has not been pointed at, and
-// it works against localhost and the deployed host without editing the manifest.
+// The popup: set the portal up, read the lecturer's classes off the page they
+// are already on, and reach the inspector. Everything runs through `activeTab`
+// + `scripting` on the tab the lecturer is looking at, so the extension cannot
+// read a tab it has not been pointed at.
 
 var portalInput = document.getElementById('portal');
 var list = document.getElementById('classes');
@@ -12,9 +10,10 @@ var emptyText = document.getElementById('empty-text');
 var listTitle = document.getElementById('list-title');
 var setupHint = document.getElementById('setup-hint');
 var setupHost = document.getElementById('setup-host');
-var setup = document.getElementById('setup');
+var statusLine = document.getElementById('status');
+var statusText = document.getElementById('status-text');
+var stateDot = document.getElementById('state');
 
-var lastTabUrl = '';
 var lastClasses = [];
 
 // ---------------------------------------------------------------- helpers
@@ -22,6 +21,11 @@ var lastClasses = [];
 function say(text, tone) {
   setupHint.textContent = text || '';
   setupHint.className = 'hint' + (tone ? ' is-' + tone : '');
+}
+
+function tell(text, tone) {
+  statusText.textContent = text || '';
+  statusLine.className = 'status' + (tone ? ' is-' + tone : '');
 }
 
 function hostOf(url) {
@@ -80,16 +84,46 @@ function granted() {
   });
 }
 
-function paintGrant() {
-  granted().then(function (ok) {
-    var button = document.getElementById('grant');
-    button.innerHTML = ok
-      ? '<i class="bi bi-shield-check"></i> Allowed on this site'
-      : '<i class="bi bi-shield-check"></i> Allow on this site';
-    button.disabled = ok;
-    button.classList.toggle('btn-quiet', !ok);
-    if (ok) say('The panel will appear on attendance pages here.', 'ok');
-  });
+async function paintReady() {
+  var base = portal();
+  setupHost.textContent = hostOf(base) || 'set up';
+
+  if (!base) {
+    stateDot.dataset.state = 'off';
+    stateDot.title = 'Portal not set up';
+    tell('Set your portal address, then open the college\'s attendance sheet.');
+    return;
+  }
+
+  // The college's own site is the sheet the extension fills, not the portal it
+  // reads permissions from. Pointing the portal at it sends every lookup to a
+  // page that has no such route, which reads as "not deployed" and is wrong.
+  if (/aec\.edu\.in/i.test(base)) {
+    stateDot.dataset.state = 'off';
+    stateDot.title = 'That is the college site';
+    tell('That addresses the college site, not the portal. Set the address of ' +
+      'the permission portal you sign in to.', 'warn');
+    return;
+  }
+
+  var ok = await granted();
+  var button = document.getElementById('grant');
+  button.innerHTML = ok
+    ? '<i class="bi bi-shield-check"></i> Allowed on this site'
+    : '<i class="bi bi-shield-check"></i> Allow on this site';
+  button.disabled = ok;
+  button.classList.toggle('btn-quiet', !ok);
+
+  if (ok) {
+    stateDot.dataset.state = 'ready';
+    stateDot.title = 'Ready on ' + hostOf(base);
+    tell('Ready on ' + hostOf(base) + '. Open a college attendance sheet.');
+  } else {
+    stateDot.dataset.state = 'off';
+    stateDot.title = 'Not allowed on ' + hostOf(base);
+    tell('Allowed needed: press Allow on site so the portal can be read.',
+      'warn');
+  }
 }
 
 // ------------------------------------------------------------------- load
@@ -97,12 +131,8 @@ function paintGrant() {
 async function loadClasses() {
   var tab = await activeTab();
   if (!tab || !tab.url) return say('Open the portal in this tab first.', 'warn');
-  if (!/^https?:/.test(tab.url)) {
-    return say('This tab is not a web page.', 'warn');
-  }
-  if (!portal()) {
-    return say('Set the portal address first.', 'warn');
-  }
+  if (!/^https?:/.test(tab.url)) return say('This tab is not a web page.', 'warn');
+  if (!portal()) return say('Set the portal address first.', 'warn');
   if (!onPortal(tab.url)) {
     return say('This tab is not on ' + portal() + '.', 'warn');
   }
@@ -175,28 +205,35 @@ document.addEventListener('DOMContentLoaded', async function () {
   portalInput.value = await stored('portal', '');
 
   var tab = await activeTab();
-  if (tab && tab.url && /^https?:/.test(tab.url)) {
-    lastTabUrl = tab.url;
-    if (!portalInput.value) {
-      // First run: adopt the tab the user is already sitting on.
-      portalInput.value = new URL(tab.url).origin;
-      remember('portal', portalInput.value);
+  if (tab && tab.url && /^https?:/.test(tab.url) && !portalInput.value) {
+    // First run: adopt the tab the user is already sitting on, unless that tab
+    // is the college's own site -- adopting it would send every lookup to the
+    // sheet instead of the portal.
+    var origin = new URL(tab.url).origin;
+    if (!/aec\.edu\.in/i.test(origin)) {
+      portalInput.value = origin;
+      remember('portal', origin);
     }
   }
 
-  setupHost.textContent = hostOf(portal()) || 'set up';
-  paintGrant();
+  await paintReady();
+
+  // If the lecturer is already on their classes page, show the list without
+  // making them press reload for it.
+  if (tab && tab.url && onPortal(tab.url) &&
+      tab.url.indexOf('/faculty/classes') !== -1) {
+    loadClasses();
+  }
 });
 
-document.getElementById('save-portal').addEventListener('click', function () {
+document.getElementById('save-portal').addEventListener('click', async function () {
   var value = portalInput.value.trim().replace(/\/+$/, '');
   if (!/^https?:\/\//.test(value)) {
     return say('That does not look like an address.', 'error');
   }
   portalInput.value = value;
   remember('portal', value);
-  setupHost.textContent = hostOf(value) || 'set up';
-  paintGrant();
+  await paintReady();
   say('Saved.', 'ok');
 });
 
@@ -208,30 +245,65 @@ document.getElementById('detect').addEventListener('click', async function () {
   var origin = new URL(tab.url).origin;
   portalInput.value = origin;
   remember('portal', origin);
-  setupHost.textContent = hostOf(origin) || 'set up';
-  paintGrant();
+  await paintReady();
   say('Portal set from this tab.', 'ok');
 });
 
 document.getElementById('grant').addEventListener('click', function () {
   var base = portal();
-  if (!/^https?:\/\//.test(base)) {
-    return say('Set the portal address first.', 'error');
-  }
+  if (!/^https?:\/\//.test(base)) return say('Set the portal address first.', 'error');
   chrome.permissions.request({ origins: [base + '/*'] }, function (ok) {
     if (!ok) say('Permission was declined.', 'warn');
-    paintGrant();
+    paintReady();
   });
+});
+
+document.getElementById('login').addEventListener('click', function () {
+  var base = portal();
+  if (!base) return say('Set the portal address first.', 'warn');
+  // The portal's landing redirects to its sign-in when there is no session, so
+  // this works whether or not the exact login path ever changes.
+  chrome.tabs.create({ url: base });
+  say('Opening the portal to sign in.', 'ok');
 });
 
 document.getElementById('reload').addEventListener('click', loadClasses);
 
+document.getElementById('open-classes').addEventListener('click', function () {
+  var base = portal();
+  if (!base) return say('Set the portal address first.', 'warn');
+  chrome.tabs.create({ url: base + '/faculty/classes' });
+});
+
+portalInput.addEventListener('keydown', function (event) {
+  if (event.key === 'Enter') document.getElementById('save-portal').click();
+});
+
+// ------------------------------------------------------------- the helper
+
+// Opens the full-screen attendance helper on the college's sheet: a photo, a
+// name and Present/Absent, one student at a time. It reads nothing but the page
+// it is put on and calls the portal for nothing.
+document.getElementById('helper').addEventListener('click', async function () {
+  var tab = await activeTab();
+  if (!tab || !tab.url || !/^https?:/.test(tab.url)) {
+    return say('Open a class attendance sheet in this tab first.', 'warn');
+  }
+  if (!/info\.aec\.edu\.in\/attendance\//i.test(tab.url)) {
+    return say('Open a class attendance sheet on info.aec.edu.in first.', 'warn');
+  }
+  try {
+    await inject(tab.id, ['helper.js']);
+    window.close();
+  } catch (error) {
+    say('Could not open the helper: ' + error.message, 'error');
+  }
+});
+
 // ------------------------------------------------------------- the inspector
 
 // Runs on whatever the active tab is, including the college's own attendance
-// system, which is the whole point: that site is what the extension will
-// eventually need to understand, and it cannot be understood from the portal's
-// markup. Read-only, and it reports back here rather than acting.
+// system. Read-only, and it reports back on the page rather than acting.
 document.getElementById('inspect').addEventListener('click', async function () {
   var tab = await activeTab();
   if (!tab || !tab.url || !/^https?:/.test(tab.url)) {
@@ -243,14 +315,4 @@ document.getElementById('inspect').addEventListener('click', async function () {
   } catch (error) {
     say('Could not read the page: ' + error.message, 'error');
   }
-});
-
-document.getElementById('open-classes').addEventListener('click', function () {
-  var base = portal();
-  if (!base) return say('Set the portal address first.', 'warn');
-  chrome.tabs.create({ url: base + '/faculty/classes' });
-});
-
-portalInput.addEventListener('keydown', function (event) {
-  if (event.key === 'Enter') document.getElementById('save-portal').click();
 });
