@@ -16,6 +16,12 @@ var stateDot = document.getElementById('state');
 
 var lastClasses = [];
 
+// Where the portal lives unless the lecturer says otherwise. Set once, not
+// adopted from whatever tab happens to be open: the college's own sheet is
+// exactly the tab someone is likely sitting on, and adopting it would send
+// every permission lookup to the sheet instead of the portal.
+var DEFAULT_PORTAL = 'https://permission.vijayapardhu.tech';
+
 // ---------------------------------------------------------------- helpers
 
 function say(text, tone) {
@@ -202,20 +208,17 @@ function render(classes) {
 // ---------------------------------------------------------------- wiring
 
 document.addEventListener('DOMContentLoaded', async function () {
-  portalInput.value = await stored('portal', '');
+  var saved = await stored('portal', '');
+  // A portal saved as the college's own site -- an earlier first run adopted
+  // the open tab -- is not a portal at all. Put the default back, so the panel
+  // stops asking a page that has no such route and reads as "not deployed".
+  if (!saved || /aec\.edu\.in/i.test(saved)) {
+    saved = DEFAULT_PORTAL;
+    remember('portal', saved);
+  }
+  portalInput.value = saved;
 
   var tab = await activeTab();
-  if (tab && tab.url && /^https?:/.test(tab.url) && !portalInput.value) {
-    // First run: adopt the tab the user is already sitting on, unless that tab
-    // is the college's own site -- adopting it would send every lookup to the
-    // sheet instead of the portal.
-    var origin = new URL(tab.url).origin;
-    if (!/aec\.edu\.in/i.test(origin)) {
-      portalInput.value = origin;
-      remember('portal', origin);
-    }
-  }
-
   await paintReady();
 
   // If the lecturer is already on their classes page, show the list without
@@ -243,6 +246,10 @@ document.getElementById('detect').addEventListener('click', async function () {
     return say('This tab is not a web page.', 'warn');
   }
   var origin = new URL(tab.url).origin;
+  if (/aec\.edu\.in/i.test(origin)) {
+    return say('That is the college site, not the portal. Open the portal in ' +
+      'this tab first, or set the address above.', 'warn');
+  }
   portalInput.value = origin;
   remember('portal', origin);
   await paintReady();
