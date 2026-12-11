@@ -1655,7 +1655,15 @@ def _tidy_timetable(code):
         if folded((row.get('section_code') or '').strip()) == wanted
     )
     if spellings:
-        return spellings.most_common(1)[0][0]
+        # Prefer the spelling that is already tidy, so an edit never picks the
+        # spaced one when a clean one exists; otherwise the register's usual
+        # spelling, which is what everything else on that timetable uses.
+        def rank(item):
+            spelling, count = item
+            clean = re.sub(r'\s*-\s*', '-', ' '.join(spelling.split()))
+            return (spelling == clean, count)
+
+        return max(spellings.items(), key=rank)[0]
     return tidied
 
 
