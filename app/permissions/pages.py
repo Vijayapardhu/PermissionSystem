@@ -248,6 +248,12 @@ PAGE_PERMISSIONS = {
     'hod.decide_request_directly': (HOD,),
     'hod.classes': (HOD,),
     'hod.class_detail': (HOD,),
+    # Editing and deleting a class. The detail page is deliberately narrower than
+    # this: it reads, while these two write, and the HOD is the one who keeps the
+    # register straight. Neither is given to a Deputy HOD.
+    'hod.edit_class': (HOD,),
+    'hod.apply_class_edit': (HOD,),
+    'hod.delete_class': (HOD,),
     # Department events and their coordinators, managed by the HOD.
     'hod.events': (HOD,),
     'hod.event_detail': (HOD,),

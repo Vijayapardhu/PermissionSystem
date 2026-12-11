@@ -1382,6 +1382,120 @@ def class_detail(class_id: int):
     )
 
 
+@hod_bp.route('/classes/<int:class_id>/edit', methods=['GET', 'POST'])
+@permission_required('hod.edit_class')
+def edit_class(class_id: int):
+    """Rename a class, or correct its timetable and year.
+
+    The same two steps the lecturer's own edit takes: the form shows what each
+    field holds now, and the POST previews the differences rather than applying
+    them.
+
+    The owner is deliberately not a field here. Moving a class to another
+    lecturer decides whose queue the class's permission requests land in, and the
+    roster's students would go with it -- a transfer, not a rename. See
+    `ClassModel.update_details`.
+    """
+    user = current_user()
+    group = _hod_taught_class(class_id)
+
+    if request.method == 'GET':
+        return render_template('hod/class_edit.html', user=user, group=group)
+
+    changes, error = _class_edit_changes(group, request.form)
+    if error:
+        flash(error, 'danger')
+        return render_template('hod/class_edit.html', user=user,
+                               group=group, form=request.form)
+
+    if not changes:
+        flash('Nothing was changed.', 'info')
+        return redirect(url_for('hod.class_detail', class_id=class_id))
+
+    return render_template('hod/class_edit_confirm.html', user=user,
+                           group=group, changes=changes, form=request.form)
+
+
+@hod_bp.route('/classes/<int:class_id>/edit/apply', methods=['POST'])
+@permission_required('hod.apply_class_edit')
+def apply_class_edit(class_id: int):
+    """Write a confirmed class edit."""
+    _hod_taught_class(class_id)
+
+    group = ClassModel.find_by_id(class_id)
+    changes, error = _class_edit_changes(group, request.form)
+    if error:
+        flash(error, 'danger')
+        return redirect(url_for('hod.edit_class', class_id=class_id))
+    if not changes:
+        flash('Nothing was changed.', 'info')
+        return redirect(url_for('hod.class_detail', class_id=class_id))
+
+    # Re-checked here rather than trusting the preview: between the two, another
+    # tab could have renamed a different class to this one.
+    clash = ClassModel.find_by_name(request.form.get('name', ''),
+                                    exclude_id=class_id)
+    if clash is not None:
+        flash(f'Another class is already called "{clash.name}".', 'danger')
+        return redirect(url_for('hod.edit_class', class_id=class_id))
+
+    ClassModel.update_details(
+        class_id,
+        request.form.get('name', ''),
+        request.form.get('section_code', ''),
+        request.form.get('academic_year', ''),
+    )
+    flash(f'{summarise(changes)} Saved.', 'success')
+    return redirect(url_for('hod.class_detail', class_id=class_id))
+
+
+@hod_bp.route('/classes/<int:class_id>/delete', methods=['GET', 'POST'])
+@permission_required('hod.delete_class')
+def delete_class(class_id: int):
+    """Delete a taught class, and with it the roster it carries.
+
+    Two steps, because this is the only thing on the register that destroys rows:
+    the GET says exactly what goes with the class and the POST does it.
+    """
+    user = current_user()
+    group = _hod_taught_class(class_id)
+
+    if request.method == 'GET':
+        return render_template('hod/class_delete.html', user=user, group=group)
+
+    removed = len(MemberModel.find_by_class(class_id))
+    if ClassModel.delete(class_id):
+        flash(f'Class "{group.name}" deleted, with '
+              f'{removed} roster row{"" if removed == 1 else "s"}.', 'success')
+    return redirect(url_for('hod.classes'))
+
+
+def _hod_taught_class(class_id: int):
+    """A taught class the HOD may change, or a 404.
+
+    Proctor lists are refused here exactly as they are on the detail page: that
+    list belongs to the lecturer, and it is not a class.
+    """
+    group = ClassModel.find_by_id(class_id)
+    if group is None:
+        abort(404)
+    if (group.kind or KIND_CLASS) != KIND_CLASS:
+        abort(404)
+    return group
+
+
+def _class_edit_changes(group, form):
+    """(changes, error) for a proposed class edit.
+
+    The lecturer's own preview logic, reached for rather than duplicated: two
+    class edit screens that disagreed about what "changed" means would be a worse
+    thing than one shared private helper.
+    """
+    from app.faculty.routes import _class_changes
+
+    return _class_changes(group, form)
+
+
 def _sort_key(value) -> str:
     """A timestamp or date as text, so two orderings of different types compare."""
     return value.isoformat() if hasattr(value, 'isoformat') else str(value or '')

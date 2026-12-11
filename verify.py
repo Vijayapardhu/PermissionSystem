@@ -4064,10 +4064,42 @@ check('every Model name a module uses is bound in that module',
       '; '.join(f'{_path}: {_names}'
                 for _path, _names in _offenders.items())[:300])
 
+# The HOD keeps the class register straight: renaming a class, correcting its
+# timetable and year, and removing a class that should never have been created.
+# The two write pages are the HOD's alone -- not a Deputy HOD, whose queue this
+# is not, and not the lecturer, who edits from their own Classes page where the
+# route also proves ownership.
+for _page in ('hod.edit_class', 'hod.apply_class_edit', 'hod.delete_class'):
+    check(f'the HOD may open {_page}', page_allows(_page, _Role.HOD))
+    check(f'a lecturer may not open {_page}',
+          not page_allows(_page, _Role.LECTURER))
+    check(f'a deputy HOD may not open {_page}',
+          not page_allows(_page, _Role.DEPUTY_HOD))
+    check(f'a student may not open {_page}',
+          not page_allows(_page, _Role.STUDENT))
+
+_hod_classes_tpl = Path('templates/hod/classes.html').read_text(encoding='utf-8')
+check('the classes table offers an Edit action',
+      "url_for('hod.edit_class'" in _hod_classes_tpl)
+check('the classes table offers a Delete action',
+      "url_for('hod.delete_class'" in _hod_classes_tpl)
+
+_hod_routes_py = Path('app/hod/routes.py').read_text(encoding='utf-8')
+check('the class routes refuse a proctor list, which is not a class',
+      '(group.kind or KIND_CLASS) != KIND_CLASS' in _hod_routes_py)
+check('the edit preview saves nothing, so applying is its own route',
+      "url_for('hod.apply_class_edit'" in Path(
+          'templates/hod/class_edit_confirm.html').read_text(encoding='utf-8'))
+check('the delete page names the roster it destroys',
+      'roster' in Path('templates/hod/class_delete.html').read_text(
+          encoding='utf-8'))
+check('the class edit page does not offer to move the class to another lecturer',
+      'name="faculty_id"' not in Path('templates/hod/class_edit.html').read_text(
+          encoding='utf-8'))
+
 print()
 print('=' * 70)
 print(f'RESULT: {len(passes)} passed, {len(failures)} failed')
-print('=' * 70)
 
 if failures:
     print()

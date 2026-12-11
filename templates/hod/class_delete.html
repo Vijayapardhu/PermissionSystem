@@ -1,0 +1,65 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import csrf_field with context %}
+{% block title %}Delete class &middot; {{ APP_NAME }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-head__title">Delete this class?</h1>
+    <p class="page-head__sub">
+      {{ group.name }}
+      {%- if group.section_code %} &middot; {{ group.section_code }}{% endif %}
+      {%- if group.academic_year %} &middot; {{ group.academic_year }}{% endif %}
+    </p>
+  </div>
+  <div class="page-head__actions">
+    <a href="{{ url_for('hod.class_detail', class_id=group.id) }}"
+       class="btn btn-outline-secondary btn-pill">
+      <i class="bi bi-arrow-left"></i> Back to the class
+    </a>
+  </div>
+</div>
+
+<div class="card-au">
+  <div class="card-au__head">
+    <h2 class="card-au__title"><i class="bi bi-exclamation-triangle"></i> What goes with it</h2>
+  </div>
+  <div class="card-au__body">
+    <ul class="mb-0">
+      <li>
+        The class itself &mdash; its name, timetable and year.
+      </li>
+      <li>
+        <strong>{{ group.member_count }}</strong> roster
+        row{{ '' if group.member_count == 1 else 's' }}.
+      </li>
+    </ul>
+    <p class="form-text mb-0 mt-3">
+      Student accounts are not touched, and neither are permissions already filed
+      by these students &mdash; those hang off the student, not the class. A
+      permission still waiting on this lecturer will stop having a class to list
+      under, so clear the queue first if any are open.
+    </p>
+  </div>
+</div>
+
+<div class="card-au mt-3">
+  <div class="card-au__head">
+    <h2 class="card-au__title"><i class="bi bi-trash3"></i> Delete</h2>
+  </div>
+  <div class="card-au__body">
+    <form method="post" action="{{ url_for('hod.delete_class', class_id=group.id) }}">
+      {{ csrf_field() }}
+      <div class="d-flex flex-wrap gap-2">
+        <button type="submit" class="btn btn-danger btn-pill">
+          <i class="bi bi-trash3"></i> Delete &ldquo;{{ group.name }}&rdquo;
+        </button>
+        <a href="{{ url_for('hod.class_detail', class_id=group.id) }}"
+           class="btn btn-outline-secondary btn-pill">
+          <i class="bi bi-x-lg"></i> Keep the class
+        </a>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
