@@ -4010,6 +4010,62 @@ finally:
 
 print()
 print('=' * 70)
+print('9g. NO MODULE USES A MODEL NAME IT NEVER BOUND')
+print('=' * 70)
+
+# A view that names something it never imported raises NameError the moment
+# somebody opens the page -- and nothing earlier in this harness opens it, so the
+# suite stays green while the page is a 500. It shipped exactly once:
+# app/hod/routes.py used MemberModel and ClassModel without importing either, so
+# /hod/classes and its detail page both answered 500 in production. Reading each
+# module and refusing a Model name that nothing in the file binds is the check
+# that catches it, wherever it is written next.
+
+import ast as _ast
+
+
+def _unbound_model_names(_path):
+    _tree = _ast.parse(Path(_path).read_text(encoding='utf-8'))
+    _bound = set()
+    for _node in _ast.walk(_tree):
+        if isinstance(_node, _ast.ImportFrom):
+            _bound.update(_a.asname or _a.name for _a in _node.names)
+        elif isinstance(_node, _ast.Import):
+            _bound.update((_a.asname or _a.name).split('.')[0]
+                          for _a in _node.names)
+        elif isinstance(_node, (_ast.FunctionDef, _ast.AsyncFunctionDef,
+                                _ast.ClassDef)):
+            _bound.add(_node.name)
+        elif isinstance(_node, _ast.Name) and isinstance(_node.ctx, _ast.Store):
+            _bound.add(_node.id)
+        elif isinstance(_node, _ast.arg):
+            _bound.add(_node.arg)
+        elif isinstance(_node, _ast.ExceptHandler) and _node.name:
+            _bound.add(_node.name)
+
+    _used = {}
+    for _node in _ast.walk(_tree):
+        if (isinstance(_node, _ast.Name) and isinstance(_node.ctx, _ast.Load)
+                and re.fullmatch(r'[A-Z][A-Za-z]*Model|KIND_[A-Z_]+'
+                                 r'|STATUS_[A-Z_]+', _node.id)):
+            _used.setdefault(_node.id, _node.lineno)
+    return {_name: _line for _name, _line in _used.items()
+            if _name not in _bound}
+
+
+_offenders = {}
+for _path in sorted(Path('app').rglob('*.py')):
+    _unbound = _unbound_model_names(_path)
+    if _unbound:
+        _offenders[str(_path)] = _unbound
+
+check('every Model name a module uses is bound in that module',
+      not _offenders,
+      '; '.join(f'{_path}: {_names}'
+                for _path, _names in _offenders.items())[:300])
+
+print()
+print('=' * 70)
 print(f'RESULT: {len(passes)} passed, {len(failures)} failed')
 print('=' * 70)
 
