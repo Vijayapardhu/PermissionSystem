@@ -635,15 +635,22 @@ with app.app_context():
     check('real registration in .env is detected as configured',
           _msal_mod.is_configured())
 
+# The configured value wins, whatever the inbound host looks like: Entra ID
+# matches the string exactly. The check compares against the configuration
+# rather than a literal, so it passes on a developer machine (localhost:5000)
+# and on the VM (the public domain) without being rewritten per environment.
+_expected_redirect = (app_entra.config.get('REDIRECT_URI')
+                      or 'http://localhost:5000/auth/callback')
+
 with app_entra.test_request_context('/auth/microsoft',
                                     base_url='http://10.0.0.5:8080'):
     check('redirect URI is stable behind a proxy',
-          _msal_mod.redirect_uri() == 'http://localhost:5000/auth/callback',
+          _msal_mod.redirect_uri() == _expected_redirect,
           _msal_mod.redirect_uri())
 
 with app_entra.test_request_context('/auth/microsoft'):
     check('redirect URI matches the configured value',
-          _msal_mod.redirect_uri() == 'http://localhost:5000/auth/callback',
+          _msal_mod.redirect_uri() == _expected_redirect,
           _msal_mod.redirect_uri())
 
 # Build a live authorization URL against the real tenant GUID.
@@ -665,8 +672,7 @@ with _live.test_request_context('/auth/microsoft'):
         check('authorization URL carries the registered client id',
               'client_id=2334717e-e817-4bab-a02c-9f2499404091' in auth_url)
         check('authorization URL carries the redirect_uri parameter',
-              'redirect_uri=http%3A%2F%2Flocalhost%3A5000%2Fauth%2Fcallback'
-              in auth_url)
+              'redirect_uri=' + up.quote(_expected_redirect, safe='') in auth_url)
         check('authorization URL requests the openid scope',
               'openid' in up.parse_qs(up.urlparse(auth_url).query)['scope'][0],
               auth_url)
@@ -4108,6 +4114,13 @@ check('the class editor edits the roster, not just the details',
       and "url_for('hod.add_roster'" in _class_edit_tpl)
 check('the class editor removes a student without deleting their account',
       "url_for('hod.delete_member'" in _class_edit_tpl)
+
+_hod_routes_src = Path('app/hod/routes.py').read_text(encoding='utf-8')
+check('a class edit keeps the spelling the register already uses for a timetable',
+      'def _tidy_timetable(' in _hod_routes_src
+      and '_tidy_timetable(request.form.get' in _hod_routes_src)
+check('the edit preview shows the tidied timetable, not the keystrokes',
+      "proposed['section_code'] = tidied" in _hod_routes_src)
 
 print()
 print('=' * 70)

@@ -79,15 +79,17 @@
         {% endif %}
       </div>
 
-      <div class="col-sm-6">
-        <label class="form-label" for="class-year">Year</label>
-        <input type="text" class="form-control" id="class-year"
-               name="academic_year"
-               value="{{ form.academic_year if form else (group.academic_year or '') }}">
-        <span class="field-current">
-          <span class="field-current__label">Now</span>
-          {{ group.academic_year or '(none)' }}
-        </span>
+      <div class="row">
+        <div class="col-md-6">
+          <label class="form-label" for="class-year">Year</label>
+          <input type="text" class="form-control" id="class-year"
+                 name="academic_year"
+                 value="{{ form.academic_year if form else (group.academic_year or '') }}">
+          <span class="field-current">
+            <span class="field-current__label">Now</span>
+            {{ group.academic_year or '(none)' }}
+          </span>
+        </div>
       </div>
     </div>
     <div class="card-au__foot">

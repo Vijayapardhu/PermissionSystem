@@ -1441,7 +1441,7 @@ def apply_class_edit(class_id: int):
     ClassModel.update_details(
         class_id,
         request.form.get('name', ''),
-        request.form.get('section_code', ''),
+        _tidy_timetable(request.form.get('section_code', '')),
         request.form.get('academic_year', ''),
     )
     flash(f'{summarise(changes)} Saved.', 'success')
@@ -1579,13 +1579,16 @@ def _classes_sharing(section_code, exclude_id):
         return []
     from app.models.firestore import store
 
-    wanted = (section_code or '').strip().casefold()
+    def folded(value):
+        return ''.join((value or '').split()).casefold()
+
+    wanted = folded(section_code)
     return [
         {'id': row['id'], 'name': row.get('name')}
         for row in store.documents('class_groups')
         if row['id'] != exclude_id
         and (row.get('kind') or KIND_CLASS) == KIND_CLASS
-        and (row.get('section_code') or '').strip().casefold() == wanted
+        and folded(row.get('section_code')) == wanted
     ]
 
 
@@ -1609,10 +1612,51 @@ def _class_edit_changes(group, form):
     The lecturer's own preview logic, reached for rather than duplicated: two
     class edit screens that disagreed about what "changed" means would be a worse
     thing than one shared private helper.
+
+    The timetable is tidied first -- see `_tidy_timetable` -- so the preview
+    shows the code that will actually be stored, not the keystrokes.
     """
     from app.faculty.routes import _class_changes
 
-    return _class_changes(group, form)
+    proposed = form.copy()
+    typed = form.get('section_code', '')
+    tidied = _tidy_timetable(typed)
+    if tidied != (typed or ''):
+        proposed['section_code'] = tidied
+    return _class_changes(group, proposed)
+
+
+def _tidy_timetable(code):
+    """The code as the register spells it, without the spaces people type.
+
+    The old blank field produced "T5- General" sitting next to "T5-General", and
+    a stray "a": two registers that look the same on screen and never match in a
+    query, so a class linked that way was effectively not linked. Case and
+    spacing are not meaningful in a timetable code, so a typed code that means an
+    existing one keeps the existing spelling; anything genuinely new is stored
+    with its spacing collapsed and its dashes tight.
+    """
+    import re
+
+    from app.models.firestore import store
+
+    typed = ' '.join((code or '').split())
+    if not typed:
+        return ''
+    tidied = re.sub(r'\s*-\s*', '-', typed)
+
+    def folded(value):
+        return ''.join(value.split()).casefold()
+
+    wanted = folded(tidied)
+    spellings = Counter(
+        (row.get('section_code') or '').strip()
+        for row in store.documents('class_groups')
+        if folded((row.get('section_code') or '').strip()) == wanted
+    )
+    if spellings:
+        return spellings.most_common(1)[0][0]
+    return tidied
 
 
 def _sort_key(value) -> str:
