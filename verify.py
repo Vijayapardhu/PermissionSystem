@@ -4069,7 +4069,8 @@ check('every Model name a module uses is bound in that module',
 # The two write pages are the HOD's alone -- not a Deputy HOD, whose queue this
 # is not, and not the lecturer, who edits from their own Classes page where the
 # route also proves ownership.
-for _page in ('hod.edit_class', 'hod.apply_class_edit', 'hod.delete_class'):
+for _page in ('hod.edit_class', 'hod.apply_class_edit', 'hod.delete_class',
+              'hod.add_roster', 'hod.delete_member'):
     check(f'the HOD may open {_page}', page_allows(_page, _Role.HOD))
     check(f'a lecturer may not open {_page}',
           not page_allows(_page, _Role.LECTURER))
@@ -4096,6 +4097,17 @@ check('the delete page names the roster it destroys',
 check('the class edit page does not offer to move the class to another lecturer',
       'name="faculty_id"' not in Path('templates/hod/class_edit.html').read_text(
           encoding='utf-8'))
+
+_class_edit_tpl = Path('templates/hod/class_edit.html').read_text(encoding='utf-8')
+check('the class editor lets the HOD pick a timetable already in the register',
+      'list="timetable-codes"' in _class_edit_tpl)
+check('the class editor says which other classes share the timetable',
+      'on this timetable' in _class_edit_tpl)
+check('the class editor edits the roster, not just the details',
+      'name="rolls"' in _class_edit_tpl
+      and "url_for('hod.add_roster'" in _class_edit_tpl)
+check('the class editor removes a student without deleting their account',
+      "url_for('hod.delete_member'" in _class_edit_tpl)
 
 print()
 print('=' * 70)

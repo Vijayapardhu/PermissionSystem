@@ -254,6 +254,10 @@ PAGE_PERMISSIONS = {
     'hod.edit_class': (HOD,),
     'hod.apply_class_edit': (HOD,),
     'hod.delete_class': (HOD,),
+    # The roster itself: a student who joined late, or was enrolled against the
+    # wrong timetable. Same grant holder as the class edit -- it is the same job.
+    'hod.add_roster': (HOD,),
+    'hod.delete_member': (HOD,),
     # Department events and their coordinators, managed by the HOD.
     'hod.events': (HOD,),
     'hod.event_detail': (HOD,),

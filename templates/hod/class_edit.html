@@ -10,6 +10,7 @@
       {{ group.name }}
       {%- if group.section_code %} &middot; {{ group.section_code }}{% endif %}
       {%- if group.academic_year %} &middot; {{ group.academic_year }}{% endif %}
+      &middot; {{ members | length }} student{{ '' if members | length == 1 else 's' }}
     </p>
   </div>
   <div class="page-head__actions">
@@ -20,6 +21,7 @@
   </div>
 </div>
 
+{# ---------- details ---------- #}
 <form method="post" id="class-edit-form" novalidate>
   {{ csrf_field() }}
   <div class="card-au">
@@ -40,27 +42,52 @@
         </span>
       </div>
 
-      <div class="row g-3">
-        <div class="col-sm-6">
-          <label class="form-label" for="class-section">Timetable</label>
-          <input type="text" class="form-control" id="class-section"
-                 name="section_code"
-                 value="{{ form.section_code if form else (group.section_code or '') }}">
-          <span class="field-current">
-            <span class="field-current__label">Now</span>
-            {{ group.section_code or '(none)' }}
-          </span>
-        </div>
-        <div class="col-sm-6">
-          <label class="form-label" for="class-year">Year</label>
-          <input type="text" class="form-control" id="class-year"
-                 name="academic_year"
-                 value="{{ form.academic_year if form else (group.academic_year or '') }}">
-          <span class="field-current">
-            <span class="field-current__label">Now</span>
-            {{ group.academic_year or '(none)' }}
-          </span>
-        </div>
+      <div class="mb-3">
+        <label class="form-label" for="class-section">Timetable</label>
+        <input type="text" class="form-control" id="class-section"
+               name="section_code" list="timetable-codes"
+               autocomplete="off"
+               placeholder="e.g. T1-ADSAA-6113"
+               value="{{ form.section_code if form else (group.section_code or '') }}">
+        <datalist id="timetable-codes">
+          {% for code in timetable_codes %}
+          <option value="{{ code }}"></option>
+          {% endfor %}
+        </datalist>
+        <span class="field-current">
+          <span class="field-current__label">Now</span>
+          {{ group.section_code or '(none)' }}
+        </span>
+        <p class="form-text mb-0 mt-1">
+          Start typing and pick one of the {{ timetable_codes | length }}
+          timetables already in the register, or type a new code.
+        </p>
+        {% if shares %}
+        <p class="form-text mb-0">
+          {{ shares | length }} other class{{ '' if shares | length == 1 else 'es' }}
+          sit{{ 's' if shares | length == 1 else '' }} on this timetable:
+          {% for other in shares[:4] %}
+            <a href="{{ url_for('hod.edit_class', class_id=other.id) }}">{{ other.name }}</a>{% if not loop.last %}, {% endif %}
+          {% endfor %}
+          {%- if shares | length > 4 %} and {{ shares | length - 4 }} more{% endif %}.
+        </p>
+        {% elif group.section_code %}
+        <p class="form-text mb-0">
+          Nothing else is on this timetable. If that is unexpected, the code is
+          probably mistyped.
+        </p>
+        {% endif %}
+      </div>
+
+      <div class="col-sm-6">
+        <label class="form-label" for="class-year">Year</label>
+        <input type="text" class="form-control" id="class-year"
+               name="academic_year"
+               value="{{ form.academic_year if form else (group.academic_year or '') }}">
+        <span class="field-current">
+          <span class="field-current__label">Now</span>
+          {{ group.academic_year or '(none)' }}
+        </span>
       </div>
     </div>
     <div class="card-au__foot">
@@ -75,12 +102,120 @@
   </div>
 </form>
 
+{# ---------- students ---------- #}
+<div class="card-au mt-3">
+  <div class="card-au__head">
+    <h2 class="card-au__title"><i class="bi bi-people"></i> Students</h2>
+    <span class="form-text">
+      {{ members | length }} on the roster &middot;
+      {{ members | selectattr('is_linked') | list | length }} linked to an account
+    </span>
+  </div>
+  <div class="card-au__body">
+
+    <form method="post" action="{{ url_for('hod.add_roster', class_id=group.id) }}"
+          enctype="multipart/form-data" class="mb-4">
+      {{ csrf_field() }}
+      <div class="row g-2 align-items-end">
+        <div class="col-lg-7">
+          <label class="form-label" for="roster-rolls">Add students</label>
+          <textarea class="form-control" id="roster-rolls" name="rolls" rows="3"
+                    placeholder="One roll number per line — pasting a column out of Excel works too"></textarea>
+        </div>
+        <div class="col-lg-3">
+          <label class="form-label" for="roster-file">Or a file</label>
+          <input type="file" class="form-control" id="roster-file" name="roster"
+                 accept=".xlsx,.xls,.csv,.txt">
+        </div>
+        <div class="col-lg-2">
+          <button type="submit" class="btn btn-primary btn-pill w-100">
+            <i class="bi bi-plus-lg"></i> Add
+          </button>
+        </div>
+      </div>
+      <p class="form-text mb-0 mt-2">
+        Roll numbers with no student account yet are kept on the roster and link
+        by themselves the first time that student signs in.
+      </p>
+    </form>
+
+    {% if members %}
+    <div class="au-table-wrap">
+      <table class="table-au">
+        <thead>
+          <tr>
+            <th class="table-au__idx">#</th>
+            <th>Roll number</th>
+            <th>Student</th>
+            <th>Account</th>
+            <th class="table-au__actions"></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for member in members %}
+          <tr>
+            <td class="table-au__idx">{{ loop.index }}</td>
+            <td class="table-au__strong">{{ member.roll_number }}</td>
+            <td>{{ member.student_name or '—' }}</td>
+            <td>
+              {% if member.is_linked %}
+                <span class="badge-au badge-au--approved"><i class="bi bi-link-45deg"></i> Linked</span>
+              {% else %}
+                <span class="badge-au badge-au--pending">Not signed in yet</span>
+              {% endif %}
+            </td>
+            <td class="table-au__actions">
+              <form method="post"
+                    action="{{ url_for('hod.delete_member', class_id=group.id, member_id=member.id) }}">
+                {{ csrf_field() }}
+                <button type="submit" class="btn btn-sm btn-outline-danger btn-pill">
+                  <i class="bi bi-x-lg"></i> Remove
+                </button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="table-foot">
+      <span>
+        Removing a student takes them off this class only — their account and
+        everything they filed elsewhere stays with them.
+      </span>
+    </div>
+    {% else %}
+      {{ empty_state('people', 'No students on this roster',
+                     'Paste roll numbers above, or upload the roster the lecturer exported.') }}
+    {% endif %}
+  </div>
+</div>
+
+{# ---------- delete ---------- #}
+<div class="card-au mt-3">
+  <div class="card-au__head">
+    <h2 class="card-au__title"><i class="bi bi-trash3"></i> Delete</h2>
+  </div>
+  <div class="card-au__body">
+    <p class="form-text mb-3">
+      Deleting removes the class and its {{ members | length }} roster
+      row{{ '' if members | length == 1 else 's' }}. Student accounts and
+      permissions already filed are not touched. You will be shown what goes
+      before anything is deleted.
+    </p>
+    <a href="{{ url_for('hod.delete_class', class_id=group.id) }}"
+       class="btn btn-outline-danger btn-pill">
+      <i class="bi bi-trash3"></i> Delete this class
+    </a>
+  </div>
+</div>
+
 <div class="card-au mt-3">
   <div class="card-au__body">
     <p class="form-text mb-0">
       Nothing is saved by <em>Review changes</em> &mdash; the next screen lists
-      every field that differs and you confirm there. The roster on this class is
-      not affected by any of these fields.
+      every field that differs and you confirm there. Adding or removing a
+      student applies straight away.
     </p>
     <p class="form-text mb-0 mt-2">
       The lecturer who owns the class is not a field here: moving a class to

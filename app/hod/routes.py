@@ -1400,13 +1400,12 @@ def edit_class(class_id: int):
     group = _hod_taught_class(class_id)
 
     if request.method == 'GET':
-        return render_template('hod/class_edit.html', user=user, group=group)
+        return _render_class_edit(user, group)
 
     changes, error = _class_edit_changes(group, request.form)
     if error:
         flash(error, 'danger')
-        return render_template('hod/class_edit.html', user=user,
-                               group=group, form=request.form)
+        return _render_class_edit(user, group, form=request.form)
 
     if not changes:
         flash('Nothing was changed.', 'info')
@@ -1468,6 +1467,126 @@ def delete_class(class_id: int):
         flash(f'Class "{group.name}" deleted, with '
               f'{removed} roster row{"" if removed == 1 else "s"}.', 'success')
     return redirect(url_for('hod.classes'))
+
+
+@hod_bp.route('/classes/<int:class_id>/roster', methods=['POST'])
+@permission_required('hod.add_roster')
+def add_roster(class_id: int):
+    """Put roll numbers on a class, pasted or from a spreadsheet.
+
+    The lecturer's roster upload does this for the class they own; this is the
+    HOD's, for a class whose roster stopped matching the timetable -- a student
+    who joined late, or one enrolled against the wrong timetable.
+    """
+    _hod_taught_class(class_id)
+
+    upload = request.files.get('roster')
+    rolls = []
+    if upload is not None and (upload.filename or '').strip():
+        from app.utils.roster import parse_roster
+
+        try:
+            rolls = parse_roster(upload)
+        except RosterError as exc:
+            flash(str(exc), 'danger')
+            return redirect(url_for('hod.edit_class', class_id=class_id))
+
+    # Pasted text: one roll per line, but a column copied out of Excel arrives
+    # tab-separated and a comma-separated list is how people paste by hand.
+    pasted = (request.form.get('rolls') or '')
+    for separator in (',', ';', '\t'):
+        pasted = pasted.replace(separator, '\n')
+    rolls += [line.strip() for line in pasted.splitlines() if line.strip()]
+
+    if not rolls:
+        flash('Paste at least one roll number, or choose a file.', 'danger')
+        return redirect(url_for('hod.edit_class', class_id=class_id))
+
+    result = MemberModel.add_members(class_id, rolls)
+    flash(
+        f'Added {result["added"]} roll number'
+        f'{"" if result["added"] == 1 else "s"} '
+        f'({result["linked"]} matched to student accounts).',
+        'success',
+    )
+    if result['unresolved']:
+        preview = ', '.join(result['unresolved'][:6])
+        more = '' if len(result['unresolved']) <= 6 else \
+            f' and {len(result["unresolved"]) - 6} more'
+        flash(
+            f'{len(result["unresolved"])} roll numbers have no student account '
+            f'yet ({preview}{more}). They link automatically once those students '
+            'sign in.',
+            'warning',
+        )
+    return redirect(url_for('hod.edit_class', class_id=class_id))
+
+
+@hod_bp.route('/classes/<int:class_id>/members/<int:member_id>/delete',
+              methods=['POST'])
+@permission_required('hod.delete_member')
+def delete_member(class_id: int, member_id: int):
+    """Take one student off a class roster.
+
+    The row is removed, not the student's account: what they filed elsewhere --
+    permissions, certificates -- stays with them.
+    """
+    _hod_taught_class(class_id)
+
+    if MemberModel.delete_member(member_id):
+        flash('Student removed from the roster.', 'success')
+    return redirect(url_for('hod.edit_class', class_id=class_id))
+
+
+def _render_class_edit(user, group, form=None):
+    """The class editor: its details, its timetable, and its roster."""
+    return render_template(
+        'hod/class_edit.html',
+        user=user,
+        group=group,
+        form=form,
+        members=MemberModel.find_by_class(group.id),
+        timetable_codes=_timetable_codes(),
+        shares=_classes_sharing(group.section_code, group.id),
+    )
+
+
+def _timetable_codes():
+    """Every timetable already in the register, for the picker.
+
+    The field is free text underneath -- a timetable can be corrected -- but the
+    list turns "link this class to timetable X" into a choice instead of a
+    spelling test, which is how two classes end up on T1-ADSAA-6113 and
+    T1-ADSAA-61 13.
+    """
+    from app.models.firestore import store
+
+    codes = {
+        (row.get('section_code') or '').strip()
+        for row in store.documents('class_groups')
+    }
+    return sorted(code for code in codes if code)
+
+
+def _classes_sharing(section_code, exclude_id):
+    """The other classes already on a timetable code.
+
+    Shown under the timetable field so "is this the right timetable?" has an
+    answer on screen: a busy code is one several classes share, and a code with
+    nothing else on it is usually a typo.
+    """
+    if not section_code:
+        return []
+    from app.models.firestore import store
+
+    wanted = (section_code or '').strip().casefold()
+    return [
+        {'id': row['id'], 'name': row.get('name')}
+        for row in store.documents('class_groups')
+        if row['id'] != exclude_id
+        and (row.get('kind') or KIND_CLASS) == KIND_CLASS
+        and (row.get('section_code') or '').strip().casefold() == wanted
+    ]
 
 
 def _hod_taught_class(class_id: int):
