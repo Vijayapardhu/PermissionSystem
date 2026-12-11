@@ -4121,6 +4121,9 @@ check('a class edit keeps the spelling the register already uses for a timetable
       and '_tidy_timetable(request.form.get' in _hod_routes_src)
 check('the edit preview shows the tidied timetable, not the keystrokes',
       "proposed['section_code'] = tidied" in _hod_routes_src)
+check('the class detail page offers the editor',
+      "url_for('hod.edit_class'" in Path('templates/hod/class_detail.html').read_text(
+          encoding='utf-8'))
 
 print()
 print('=' * 70)

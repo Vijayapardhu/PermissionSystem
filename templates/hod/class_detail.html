@@ -29,6 +29,10 @@
       <span class="badge-au badge-au--pending"><i class="bi bi-person-check"></i> Proctor list</span>
     {% else %}
       <span class="badge-au badge-au--approved"><i class="bi bi-people"></i> Taught class</span>
+      <a href="{{ url_for('hod.edit_class', class_id=class_group.id) }}"
+         class="btn btn-primary btn-pill">
+        <i class="bi bi-pencil-square"></i> Edit class
+      </a>
     {% endif %}
     <a href="{{ url_for('hod.classes') }}" class="btn btn-outline-secondary btn-pill">
       <i class="bi bi-arrow-left"></i> All Classes
